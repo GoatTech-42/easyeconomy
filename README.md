@@ -12,16 +12,21 @@ a server-side fabric economy mod for minecraft 26.3. geyser friendly by design (
   completing one pops the golden "challenge complete" advancement toast
 - chest gui for everything, styled with vanilla item models and fonts. your
   own inventory stays fully usable while a menu is open. servers that enforce
-  the resource pack can set guiTheme in the config for the full dark menu
+  the resource pack can set guiTheme in the config for the full vanilla-light menu
   skin: drawn backgrounds, pack icons on menu buttons. the legacy
   guiTitleBadge flag is kept as an alias and now enables the same full
   theme. while the pack is on, plain chests and barrels also draw in the
-  dark style (the menus' slot cutouts show through to it). bedrock players
+  vanilla-light style (the menus' slot cutouts show through to it). bedrock players
   through geyser always get the plain vanilla look (their client can't draw
   java font glyphs)
 
-needs fabric loader and fabric api on the server only. clients need nothing;
-the resource pack is optional and only changes how things look.
+needs fabric loader and fabric api on the server only. clients need nothing
+to join and play, but coins carry a custom item model that only the resource
+pack defines: a client without the pack (or without the mod, which bundles
+it) sees coins as the purple-black missing-model cube. names and tooltips are
+still right and money works the same. so take the pack: install the mod on
+the client, or push the pack from the server (see the pack server section in
+config.json). the gui theme is separate and stays optional.
 
 bedrock players joining through geyser get the same commands and guis
 (a design assertion - the geyser section below says what that rests on).
@@ -58,6 +63,18 @@ challenges in `config/easyeconomy/challenges.json`.
 - `/ps sell <price>` - list the item in your hand for sale
 - `/eco give|take|set <player> <amount>` - admin balance control
 - `/easyeconomy reload` - reload configs
+
+## selling to the server
+
+left-click a sellable shop entry while carrying a matching plain stack to
+sell it at that entry's price. shift-left-click also sells matching plain
+stacks from the hotbar and main inventory. offhand and armor are never swept.
+right-click, drag, number-key, drop and double-click inputs do not sell.
+coins and items with extra components, names, enchantments or container
+contents are not sold through the gui. damaged items are refused, including
+by /sell. repair them first. default-denomination coins issued before this
+release still stack with new coins; legacy custom-denomination coins may
+need separate inventory slots.
 
 ## crash safety
 
@@ -154,5 +171,9 @@ a jvm flag and never active in normal play.
 - bedrock players use the same chest guis through geyser; there is no
   bedrock-native form ui. floodgate integration is logging only.
 - admin mistakes are corrected with /eco; the ledger records every change.
+- shop menus reopen after a successful buy or sale so the title balance
+  and buy limits repaint. a stack riding the cursor at that moment
+  settles back into your inventory, the vanilla settlement for a closing
+  menu; nothing is lost, and the integration suite checks the settlement.
 
 license: mit

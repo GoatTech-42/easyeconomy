@@ -445,6 +445,7 @@ public final class EasyEconomyCommands {
 			case FAILED -> source.sendFailure(Component.literal("could not save your balance; item returned"));
 			case NO_ITEM -> source.sendFailure(Component.literal("hold an item to sell it"));
 			case IS_CURRENCY -> source.sendFailure(Component.literal("that's currency - use /deposit"));
+			case DAMAGED -> source.sendFailure(Component.literal("the server doesn't buy damaged goods"));
 			case NO_PRICE -> source.sendFailure(Component.literal("the server doesn't buy that"));
 			case OVER_MAX -> source.sendFailure(Component.literal("that would put you over the max balance"));
 			default -> source.sendFailure(Component.literal("can't sell that"));

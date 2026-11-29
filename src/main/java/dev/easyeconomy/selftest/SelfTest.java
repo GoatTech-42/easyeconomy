@@ -35,6 +35,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Properties;
 import java.util.TreeMap;
@@ -189,6 +190,710 @@ public final class SelfTest {
 			check("shift buy 16 stone", bal(a) == 4978 && countItem(a, Items.STONE) == 16);
 			a.closeContainer();
 		});
+		stages.put(62, () -> {
+			// click-to-sell: carrying a stack whose item matches a sellable shop
+			// entry, then clicking that entry, sells the stack at its sell price
+			ShopService shop = EasyEconomyMod.shop();
+			EconomyService eco = EasyEconomyMod.economy();
+			// snapshot and restore the inventory around this stage so later
+			// stages keep the items earlier stages left behind
+			var savedInv = new ArrayList<ItemStack>();
+			for (int i = 0; i < a.getInventory().getContainerSize(); i++) {
+				savedInv.add(a.getInventory().getItem(i).copy());
+			}
+			a.getInventory().clearContent();
+			console("eco set itest_a 100");
+			check("sell stage balance reset", bal(a) == 100);
+			check("default shop slot layout matches sell fixture",
+					shop.config().categories.size() >= 2
+					&& shop.config().categories.get(0).items.get(0).item.equals("minecraft:diamond")
+					&& shop.config().categories.get(0).items.get(0).sellPrice == 40
+					&& shop.config().categories.get(1).items.get(0).item.equals("minecraft:stone")
+					&& shop.config().categories.get(1).items.get(0).buyPrice == 2);
+
+			ShopGui.openRoot(a, shop, eco);
+			click(a, 0, ContainerInput.PICKUP); // valuables category
+			var gui = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+			int chest = gui.getContainer().getContainerSize();
+			a.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+			gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a); // hotbar 0 -> cursor
+			check("sell precondition: 7 diamonds on cursor",
+					gui.getCarried().is(Items.DIAMOND) && gui.getCarried().getCount() == 7);
+			gui.clicked(0, 0, ContainerInput.PICKUP, a); // the diamond entry
+			check("gui sell pays out", bal(a) == 100 + 7 * 40);
+			check("gui sell clears cursor", a.containerMenu.getCarried().isEmpty());
+			// an unsellable carried stack is never eaten: stone has no sell
+			// price, and with no balance the buy it falls through to fails too.
+			// (navigate first, then pick up: a reopen settles the cursor stack)
+			console("eco set itest_a 0");
+			click(a, a.containerMenu.slots.size() - 36 - 1, ContainerInput.PICKUP); // back
+			click(a, 1, ContainerInput.PICKUP); // blocks category
+			var gui2 = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+			int chest2 = gui2.getContainer().getContainerSize();
+			a.getInventory().setItem(1, new ItemStack(Items.STONE, 4));
+			gui2.clicked(chest2 + 27 + 1, 0, ContainerInput.PICKUP, a); // hotbar 1 -> cursor
+			gui2.clicked(0, 0, ContainerInput.PICKUP, a); // the stone entry
+			check("unsellable carried stack not eaten",
+					a.containerMenu.getCarried().is(Items.STONE) && a.containerMenu.getCarried().getCount() == 4
+							&& bal(a) == 0);
+			a.closeContainer();
+			// stage 80 expects the balance stage 60 left behind (4978 + a sell)
+			console("eco set itest_a 4978");
+			a.getInventory().clearContent();
+			for (int i = 0; i < savedInv.size(); i++) {
+				a.getInventory().setItem(i, savedInv.get(i));
+			}
+		});
+		stages.put(64, () -> {
+			// duplicate-item pricing and the gui sell failure paths. two entries
+			// for the same item at different sell prices must pay the price of
+			// the entry that was clicked, not the first match in the config; and
+			// every aborted sale must return the stack to the cursor with the
+			// balance untouched
+			ShopService shop = EasyEconomyMod.shop();
+			EconomyService eco = EasyEconomyMod.economy();
+			var savedInv = new ArrayList<ItemStack>();
+			for (int i = 0; i < a.getInventory().getContainerSize(); i++) {
+				savedInv.add(a.getInventory().getItem(i).copy());
+			}
+			a.getInventory().clearContent();
+			dev.easyeconomy.shop.ShopConfig original = shop.config();
+			dev.easyeconomy.shop.ShopConfig dup = new dev.easyeconomy.shop.ShopConfig();
+			dev.easyeconomy.shop.ShopConfig.Category cat = new dev.easyeconomy.shop.ShopConfig.Category();
+			cat.name = "dup";
+			cat.icon = "minecraft:diamond";
+			dev.easyeconomy.shop.ShopConfig.Entry cheap = new dev.easyeconomy.shop.ShopConfig.Entry();
+			cheap.item = "minecraft:diamond";
+			cheap.sellPrice = 40;
+			dev.easyeconomy.shop.ShopConfig.Entry dear = new dev.easyeconomy.shop.ShopConfig.Entry();
+			dear.item = "minecraft:diamond";
+			dear.sellPrice = 90;
+			// an armor entry, so the shift-sell scan can be proven to leave worn
+			// armor alone
+			dev.easyeconomy.shop.ShopConfig.Entry armor = new dev.easyeconomy.shop.ShopConfig.Entry();
+			armor.item = "minecraft:diamond_chestplate";
+			armor.sellPrice = 50;
+			dev.easyeconomy.shop.ShopConfig.Entry stoneBuy = new dev.easyeconomy.shop.ShopConfig.Entry();
+			stoneBuy.item = "minecraft:stone";
+			stoneBuy.buyPrice = 5;
+			cat.items.add(cheap);
+			cat.items.add(dear);
+			cat.items.add(armor);
+			cat.items.add(stoneBuy);
+			dev.easyeconomy.shop.ShopConfig.Entry hugeBuy = new dev.easyeconomy.shop.ShopConfig.Entry();
+			hugeBuy.item = "minecraft:dirt";
+			hugeBuy.buyPrice = 6_000_000_000_000_000_000L;
+			dev.easyeconomy.shop.ShopConfig.Entry hugeSell = new dev.easyeconomy.shop.ShopConfig.Entry();
+			hugeSell.item = "minecraft:emerald";
+			hugeSell.sellPrice = 6_000_000_000_000_000_000L;
+			cat.items.add(hugeBuy);
+			cat.items.add(hugeSell);
+			dup.categories.add(cat);
+			setShopConfig(shop, dup);
+			try {
+				console("eco set itest_a 100");
+				ShopGui.openRoot(a, shop, eco);
+				click(a, 0, ContainerInput.PICKUP); // the dup category
+				var gui = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+				int chest = gui.getContainer().getContainerSize();
+				a.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a); // hotbar 0 -> cursor
+				gui.clicked(1, 0, ContainerInput.PICKUP, a); // the 90-price entry
+				check("clicked entry price paid, not first match", bal(a) == 100 + 7 * 90);
+				check("dup sell clears cursor", a.containerMenu.getCarried().isEmpty());
+				// a successful sale reopens the menu; re-acquire it before clicking
+				gui = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+				chest = gui.getContainer().getContainerSize();
+
+				// over max balance: the sale is refused and the stack returns
+				console("eco set itest_a " + eco.core().maxBalance());
+				a.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				gui.clicked(0, 0, ContainerInput.PICKUP, a); // the 40-price entry
+				check("over max sale refused", bal(a) == eco.core().maxBalance());
+				check("over max returns the stack",
+						a.containerMenu.getCarried().is(Items.DIAMOND) && a.containerMenu.getCarried().getCount() == 7);
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a); // cursor -> hotbar 0
+				a.getInventory().clearContent();
+
+				// the first save fails: nothing is sold and the stack returns
+				console("eco set itest_a 100");
+				a.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				PlayerSaves.scriptForTesting(PlayerSaves.TestFault.SKIP_AND_UNVERIFIED);
+				gui.clicked(0, 0, ContainerInput.PICKUP, a);
+				check("save failure sells nothing", bal(a) == 100);
+				check("save failure returns the stack",
+						a.containerMenu.getCarried().is(Items.DIAMOND) && a.containerMenu.getCarried().getCount() == 7);
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				a.getInventory().clearContent();
+
+				// the balance save fails after the payout: the credit unwinds and
+				// the stack returns, so a failed save never keeps both. player
+				// data saves go to a different directory and stay writable
+				try {
+					var dirPerms = Files.getPosixFilePermissions(eco.dataDir());
+					try {
+						a.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+						gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+						Files.setPosixFilePermissions(eco.dataDir(),
+								java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+						gui.clicked(0, 0, ContainerInput.PICKUP, a);
+					} finally {
+						Files.setPosixFilePermissions(eco.dataDir(), dirPerms);
+					}
+				} catch (java.io.IOException e) {
+					throw new IllegalStateException("gui sell failure-path stage failed", e);
+				}
+				check("balance save failure unwinds the payout", bal(a) == 100);
+				check("balance save failure returns the stack",
+						a.containerMenu.getCarried().is(Items.DIAMOND) && a.containerMenu.getCarried().getCount() == 7);
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				a.getInventory().clearContent();
+
+				// shift-sell never touches armor or offhand slots: carry one
+				// chestplate while wearing another, and only the carried one sells
+				console("eco set itest_a 100");
+				a.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST,
+						new ItemStack(Items.DIAMOND_CHESTPLATE));
+				a.getInventory().setItem(0, new ItemStack(Items.DIAMOND_CHESTPLATE, 1));
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a); // hotbar 0 -> cursor
+				gui.clicked(2, 0, ContainerInput.QUICK_MOVE, a); // shift-click the chestplate entry
+				check("shift sell pays only for the carried armor", bal(a) == 100 + 50);
+				check("shift sell leaves worn armor alone",
+						a.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).is(Items.DIAMOND_CHESTPLATE));
+				a.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, ItemStack.EMPTY);
+				// a successful sale reopens the menu; re-acquire it before clicking
+				gui = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+				chest = gui.getContainer().getContainerSize();
+
+				// renamed or enchanted stacks are never swept up at the plain price
+				console("eco set itest_a 100");
+				a.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+				var keepsake = new ItemStack(Items.DIAMOND, 3);
+				keepsake.set(DataComponents.CUSTOM_NAME, Component.literal("Keepsake"));
+				a.getInventory().setItem(9, keepsake);
+				var shiny = new ItemStack(Items.DIAMOND, 2);
+				shiny.enchant(server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT)
+						.getOrThrow(net.minecraft.world.item.enchantment.Enchantments.UNBREAKING), 1);
+				a.getInventory().setItem(10, shiny);
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				gui.clicked(1, 0, ContainerInput.QUICK_MOVE, a); // shift-click the 90 entry
+				check("shift sell skips renamed and enchanted stacks", bal(a) == 100 + 7 * 90);
+				check("renamed stack untouched",
+						a.getInventory().getItem(9).is(Items.DIAMOND) && a.getInventory().getItem(9).getCount() == 3
+								&& a.getInventory().getItem(9).has(DataComponents.CUSTOM_NAME));
+				check("enchanted stack untouched",
+						a.getInventory().getItem(10).is(Items.DIAMOND) && a.getInventory().getItem(10).getCount() == 2
+								&& !a.getInventory().getItem(10).getEnchantments().isEmpty());
+				a.getInventory().clearContent();
+				// a successful sale reopens the menu; re-acquire it before clicking
+				gui = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+				chest = gui.getContainer().getContainerSize();
+
+				// a multi-stack sale refused for max balance returns everything
+				console("eco set itest_a " + eco.core().maxBalance());
+				a.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+				a.getInventory().setItem(9, new ItemStack(Items.DIAMOND, 5));
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				gui.clicked(1, 0, ContainerInput.QUICK_MOVE, a);
+				check("multi-stack over max refused", bal(a) == eco.core().maxBalance());
+				check("multi-stack over max returns the cursor stack",
+						a.containerMenu.getCarried().is(Items.DIAMOND) && a.containerMenu.getCarried().getCount() == 7);
+				check("multi-stack over max returns the inventory stack",
+						a.getInventory().getItem(9).is(Items.DIAMOND) && a.getInventory().getItem(9).getCount() == 5);
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				a.getInventory().clearContent();
+
+				// a multi-stack balance save failure unwinds and returns everything
+				console("eco set itest_a 100");
+				try {
+					var dirPerms = Files.getPosixFilePermissions(eco.dataDir());
+					try {
+						a.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+						a.getInventory().setItem(9, new ItemStack(Items.DIAMOND, 5));
+						gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+						Files.setPosixFilePermissions(eco.dataDir(),
+								java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+						gui.clicked(1, 0, ContainerInput.QUICK_MOVE, a);
+					} finally {
+						Files.setPosixFilePermissions(eco.dataDir(), dirPerms);
+					}
+				} catch (java.io.IOException e) {
+					throw new IllegalStateException("gui sell failure-path stage failed", e);
+				}
+				check("multi-stack balance save failure unwinds the payout", bal(a) == 100);
+				check("multi-stack balance save failure returns the cursor stack",
+						a.containerMenu.getCarried().is(Items.DIAMOND) && a.containerMenu.getCarried().getCount() == 7);
+				check("multi-stack balance save failure returns the inventory stack to its slot",
+						a.getInventory().getItem(9).is(Items.DIAMOND) && a.getInventory().getItem(9).getCount() == 5);
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				a.getInventory().clearContent();
+
+				// shift-click sells the carried stack and every matching inventory
+				// stack, all at the clicked entry's price
+				console("eco set itest_a 100");
+				a.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+				a.getInventory().setItem(9, new ItemStack(Items.DIAMOND, 5));
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a); // hotbar 0 -> cursor
+				gui.clicked(1, 0, ContainerInput.QUICK_MOVE, a); // shift-click the 90 entry
+				check("shift sell pays for every matching stack", bal(a) == 100 + 12 * 90);
+				check("shift sell clears the cursor", a.containerMenu.getCarried().isEmpty());
+				check("shift sell empties matching inventory stacks", countItem(a, Items.DIAMOND) == 0);
+				// a successful sale reopens the menu; re-acquire it before clicking
+				gui = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+				chest = gui.getContainer().getContainerSize();
+
+				// an aborted shift sell returns every stack to its own slot
+				console("eco set itest_a 100");
+				a.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+				a.getInventory().setItem(9, new ItemStack(Items.DIAMOND, 5));
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				PlayerSaves.scriptForTesting(PlayerSaves.TestFault.SKIP_AND_UNVERIFIED);
+				gui.clicked(1, 0, ContainerInput.QUICK_MOVE, a);
+				check("aborted shift sell sells nothing", bal(a) == 100);
+				check("aborted shift sell returns the cursor stack",
+						a.containerMenu.getCarried().is(Items.DIAMOND) && a.containerMenu.getCarried().getCount() == 7);
+				check("aborted shift sell returns the inventory stack to its slot",
+						a.getInventory().getItem(9).is(Items.DIAMOND) && a.getInventory().getItem(9).getCount() == 5);
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a); // settle the cursor
+				a.getInventory().clearContent();
+
+				// damaged stacks are refused on the carried path: nothing is sold
+				// and the stack never leaves the cursor. chestplate max damage 528
+				console("eco set itest_a 100");
+				var worn1 = new ItemStack(Items.DIAMOND_CHESTPLATE);
+				worn1.setDamageValue(400); // about 24% durability left
+				a.getInventory().setItem(0, worn1);
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a); // hotbar 0 -> cursor
+				gui.clicked(2, 0, ContainerInput.PICKUP, a); // carried click, chestplate entry
+				check("carried damaged stack refused", bal(a) == 100);
+				check("carried damaged stack stays on the cursor",
+						a.containerMenu.getCarried().is(Items.DIAMOND_CHESTPLATE)
+								&& a.containerMenu.getCarried().getDamageValue() == 400);
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a); // settle the cursor
+				a.getInventory().clearContent();
+
+				// the sweep skips damaged stacks like renamed or enchanted ones
+				console("eco set itest_a 100");
+				a.getInventory().setItem(0, new ItemStack(Items.DIAMOND_CHESTPLATE, 1));
+				var worn3 = new ItemStack(Items.DIAMOND_CHESTPLATE);
+				worn3.setDamageValue(500); // about 5% left
+				a.getInventory().setItem(9, worn3);
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				gui.clicked(2, 0, ContainerInput.QUICK_MOVE, a); // shift-click the chestplate entry
+				check("sweep sells only the undamaged stack", bal(a) == 100 + 50);
+				check("sweep leaves the damaged stack untouched",
+						a.getInventory().getItem(9).is(Items.DIAMOND_CHESTPLATE)
+								&& a.getInventory().getItem(9).getDamageValue() == 500);
+				a.getInventory().clearContent();
+				// a successful sale reopens the menu; re-acquire it before clicking
+				gui = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+				chest = gui.getContainer().getContainerSize();
+
+				// /sell refuses a damaged held stack the same way
+				console("eco set itest_a 100");
+				var worn4 = new ItemStack(Items.DIAMOND_CHESTPLATE);
+				worn4.setDamageValue(400);
+				a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, worn4);
+				as(a, "sell");
+				check("/sell refuses a damaged held stack", bal(a) == 100);
+				check("/sell returns the damaged stack", countItem(a, Items.DIAMOND_CHESTPLATE) == 1);
+				a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+				a.getInventory().clearContent();
+
+				// damage-zero controls: a damageable item that is not actually
+				// damaged (damage component at 0) still sells on every path
+				console("eco set itest_a 100");
+				var fresh1 = new ItemStack(Items.DIAMOND_CHESTPLATE);
+				fresh1.setDamageValue(0);
+				a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, fresh1);
+				as(a, "sell");
+				check("damage-zero control sells via /sell", bal(a) == 100 + 50);
+				a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+				a.getInventory().clearContent();
+
+				console("eco set itest_a 100");
+				var fresh2 = new ItemStack(Items.DIAMOND_CHESTPLATE);
+				fresh2.setDamageValue(0);
+				a.getInventory().setItem(0, fresh2);
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a); // hotbar 0 -> cursor
+				gui.clicked(2, 0, ContainerInput.PICKUP, a); // carried click, chestplate entry
+				check("damage-zero control sells via carried click", bal(a) == 100 + 50);
+				a.getInventory().clearContent();
+				// a successful sale reopens the menu; re-acquire it before clicking
+				gui = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+				chest = gui.getContainer().getContainerSize();
+
+				// the /sell damaged refusal must return the stack with its damage
+				// value and every other component intact
+				console("eco set itest_a 100");
+				var keepsake2 = new ItemStack(Items.DIAMOND_CHESTPLATE);
+				keepsake2.setDamageValue(400);
+				keepsake2.set(DataComponents.CUSTOM_NAME, Component.literal("Keepsake"));
+				keepsake2.enchant(server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT)
+						.getOrThrow(net.minecraft.world.item.enchantment.Enchantments.UNBREAKING), 1);
+				a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, keepsake2);
+				as(a, "sell");
+				check("/sell refusal keeps the damaged stack refused", bal(a) == 100);
+				net.minecraft.world.item.ItemStack returned4 = ItemStack.EMPTY;
+				for (int i = 0; i < a.getInventory().getContainerSize(); i++) {
+					if (a.getInventory().getItem(i).is(Items.DIAMOND_CHESTPLATE)) {
+						returned4 = a.getInventory().getItem(i);
+						break;
+					}
+				}
+				check("/sell refusal preserves the damage value", returned4.getDamageValue() == 400);
+				check("/sell refusal returns the exact custom name",
+						Component.literal("Keepsake").equals(returned4.get(DataComponents.CUSTOM_NAME)));
+				check("/sell refusal returns exactly unbreaking I",
+						returned4.getEnchantments().size() == 1 && returned4.getEnchantments()
+								.getLevel(server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT)
+										.getOrThrow(net.minecraft.world.item.enchantment.Enchantments.UNBREAKING)) == 1);
+				check("/sell refusal returns every component intact",
+						ItemStack.isSameItemSameComponents(keepsake2, returned4));
+				a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+				a.getInventory().clearContent();
+
+				// the sweep combines counts into one stack; several non-stackable
+				// matches push the combined count past the max stack size. payout
+				// and slot cleanup must still be right
+				console("eco set itest_a 100");
+				a.getInventory().setItem(0, new ItemStack(Items.DIAMOND_CHESTPLATE, 1));
+				a.getInventory().setItem(9, new ItemStack(Items.DIAMOND_CHESTPLATE, 1));
+				a.getInventory().setItem(10, new ItemStack(Items.DIAMOND_CHESTPLATE, 1));
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				gui.clicked(2, 0, ContainerInput.QUICK_MOVE, a); // shift-click the chestplate entry
+				check("sweep sells multiple non-stackables at once", bal(a) == 100 + 3 * 50);
+				check("non-stackable sweep empties every taken slot",
+						countItem(a, Items.DIAMOND_CHESTPLATE) == 0 && a.containerMenu.getCarried().isEmpty());
+				a.getInventory().clearContent();
+
+				// price math overflow. price * count that overflows a long
+				// must refuse cleanly: no charge, no delivery, sale stack returned
+				console("eco set itest_a 100");
+				ShopGui.openRoot(a, shop, eco);
+				click(a, 0, ContainerInput.PICKUP);
+				var ovGui = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+				int ovChest = ovGui.getContainer().getContainerSize();
+				ovGui.clicked(4, 0, ContainerInput.QUICK_MOVE, a); // shift-buy 16 dirt at 6e18
+				check("overflowing buy charges nothing", bal(a) == 100);
+				check("overflowing buy delivers nothing", countItem(a, Items.DIRT) == 0);
+				a.getInventory().setItem(0, new ItemStack(Items.EMERALD, 7));
+				ovGui.clicked(ovChest + 27, 0, ContainerInput.PICKUP, a); // emeralds -> cursor
+				ovGui.clicked(5, 0, ContainerInput.PICKUP, a); // sell 7 at 6e18
+				check("overflowing sale pays nothing", bal(a) == 100);
+				check("overflowing sale returns the stack",
+						a.containerMenu.getCarried().is(Items.EMERALD) && a.containerMenu.getCarried().getCount() == 7);
+				ovGui.clicked(ovChest + 27, 0, ContainerInput.PICKUP, a); // cursor -> hotbar
+				a.closeContainer();
+				a.getInventory().clearContent();
+
+				// a successful buy reopens the menu; vanilla settlement moves a
+				// stack carried on the cursor back into the inventory, so nothing
+				// is lost (see README, known limits)
+				console("eco set itest_a 100");
+				ShopGui.openRoot(a, shop, eco);
+				click(a, 0, ContainerInput.PICKUP); // the dup category
+				gui = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+				chest = gui.getContainer().getContainerSize();
+				a.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a); // diamonds -> cursor
+				gui.clicked(3, 0, ContainerInput.PICKUP, a); // buy 1 stone while carrying
+				check("buy with a carried stack pays", bal(a) == 100 - 5);
+				check("buy with a carried stack delivers", countItem(a, Items.STONE) == 1);
+				check("buy reopen settles the carried stack into the inventory",
+						a.containerMenu.getCarried().isEmpty() && countItem(a, Items.DIAMOND) == 7);
+				a.closeContainer();
+				a.getInventory().clearContent();
+
+				// reopen race: an outside balance change must never reopen the
+				// menu from under a carried stack or a click in flight, and once
+				// the debounce lapses the refresh must still land
+				console("eco set itest_a 100");
+				ShopGui.openRoot(a, shop, eco);
+				click(a, 0, ContainerInput.PICKUP);
+				var raceGui = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+				int raceChest = raceGui.getContainer().getContainerSize();
+				a.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 7));
+				raceGui.clicked(raceChest + 27, 0, ContainerInput.PICKUP, a); // diamonds -> cursor
+				console("eco give itest_a 50"); // an outside balance change
+				dev.easyeconomy.gui.MenuGui.tickRefresh(eco);
+				check("carried stack blocks the refresh reopen",
+						a.containerMenu == raceGui && a.containerMenu.getCarried().is(Items.DIAMOND)
+								&& a.containerMenu.getCarried().getCount() == 7);
+				// same guard, but with the click debounce expired, so neither
+				// guard can mask the other (mutation-isolation row)
+				for (int i = 0; i < 12; i++) {
+					dev.easyeconomy.gui.MenuGui.tickRefresh(eco);
+				}
+				check("carried stack blocks the refresh reopen after the debounce lapses",
+						a.containerMenu == raceGui && a.containerMenu.getCarried().is(Items.DIAMOND)
+								&& a.containerMenu.getCarried().getCount() == 7);
+				raceGui.clicked(raceChest + 27, 0, ContainerInput.PICKUP, a); // diamonds back
+				dev.easyeconomy.gui.MenuGui.tickRefresh(eco);
+				check("a fresh click debounces the refresh reopen", a.containerMenu == raceGui);
+				for (int i = 0; i < 12; i++) {
+					dev.easyeconomy.gui.MenuGui.tickRefresh(eco);
+				}
+				check("refresh reopens once the debounce lapses", a.containerMenu != raceGui);
+				check("refresh reopen keeps items and balance",
+						countItem(a, Items.DIAMOND) == 7 && a.containerMenu.getCarried().isEmpty() && bal(a) == 150);
+				a.closeContainer();
+				a.getInventory().clearContent();
+
+				// two rapid buys on the same entry, across the reopen between
+				// them, each charge once and deliver once
+				console("eco set itest_a 100");
+				ShopGui.openRoot(a, shop, eco);
+				click(a, 0, ContainerInput.PICKUP);
+				((net.minecraft.world.inventory.ChestMenu) a.containerMenu).clicked(3, 0, ContainerInput.PICKUP, a);
+				((net.minecraft.world.inventory.ChestMenu) a.containerMenu).clicked(3, 0, ContainerInput.PICKUP, a);
+				check("two rapid buys each pay once", bal(a) == 90);
+				check("two rapid buys deliver twice", countItem(a, Items.STONE) == 2);
+				a.closeContainer();
+				a.getInventory().clearContent();
+
+				// menu titles under pack variants: what the client is actually
+				// sent with the theme off, the theme on, and an over-long unicode
+				// category name
+				java.util.function.Supplier<net.minecraft.network.protocol.game.ClientboundOpenScreenPacket> lastOpen =
+						() -> {
+							net.minecraft.network.protocol.game.ClientboundOpenScreenPacket found = null;
+							for (net.minecraft.network.protocol.Packet<?> pkt : dev.easyeconomy.selftest.FakeConnection.SENT) {
+								if (pkt instanceof net.minecraft.network.protocol.game.ClientboundOpenScreenPacket p) {
+									found = p;
+								}
+							}
+							return found;
+						};
+				var eeCfg = dev.easyeconomy.config.ConfigManager.get();
+				try {
+					eeCfg.guiTheme = false;
+					eeCfg.guiTitleBadge = false;
+					ShopGui.openRoot(a, shop, eco);
+					var plainTitle = lastOpen.get().getTitle();
+					check("theme off sends a plain title without pack glyphs",
+							plainTitle.getString().codePoints().noneMatch(cp -> cp >= 0xE010 && cp <= 0xE021));
+					a.closeContainer();
+
+					eeCfg.guiTheme = true;
+					ShopGui.openRoot(a, shop, eco);
+					var themedTitle = lastOpen.get().getTitle();
+					String themed = themedTitle.getString();
+					check("theme on frames the title with pack glyphs",
+							themed.startsWith("\uE020") && themed.charAt(2) == '\uE021' && themed.substring(3).startsWith("Shop"));
+					var sibs = themedTitle.getSiblings();
+					check("themed title splits into frame and text runs", sibs.size() == 1);
+					var frameFont = themedTitle.getStyle().getFont();
+					check("frame run uses the pack font",
+							frameFont instanceof net.minecraft.network.chat.FontDescription.Resource r
+									&& r.id().equals(net.minecraft.resources.Identifier.fromNamespaceAndPath("easyeconomy", "gui")));
+					var textStyle = sibs.get(0).getStyle();
+					check("text run is dark and bold on the vanilla-light skin",
+							textStyle.isBold() && textStyle.getColor() != null && textStyle.getColor().getValue() == 0x404040);
+
+					// an over-long unicode category name, with an emoji to prove
+					// surrogate pairs survive truncation
+					dev.easyeconomy.shop.ShopConfig.Category longCat = new dev.easyeconomy.shop.ShopConfig.Category();
+					longCat.name = "Kategorie-mit-sehr-langem-Namen-\u6e80\u305f\u3055\u308c\u305f\u30ab\u30c6\u30b4\u30ea\u30fc-\u0440\u0430\u0437\u0434\u0435\u043b-\uD83D\uDC8E-tail";
+					longCat.icon = "minecraft:stone";
+					dev.easyeconomy.shop.ShopConfig.Entry only = new dev.easyeconomy.shop.ShopConfig.Entry();
+					only.item = "minecraft:stone";
+					only.buyPrice = 5;
+					longCat.items.add(only);
+					dup.categories.add(longCat);
+					ShopGui.openRoot(a, shop, eco);
+					click(a, 1, ContainerInput.PICKUP); // the long-name category
+					String fitted = lastOpen.get().getTitle().getSiblings().get(0).getString();
+					check("an over-long unicode name is ellipsized into the budget",
+							fitted.contains("\u2026") && dev.easyeconomy.gui.TitleFit.width(fitted) <= dev.easyeconomy.gui.TitleFit.TITLE_BUDGET_PX);
+					boolean pairsIntact = true;
+					for (int i = 0; i < fitted.length(); i++) {
+						char ch = fitted.charAt(i);
+						if (Character.isHighSurrogate(ch) && (i + 1 >= fitted.length() || !Character.isLowSurrogate(fitted.charAt(i + 1)))) {
+							pairsIntact = false;
+						}
+					}
+					check("truncation never splits a surrogate pair", pairsIntact);
+					a.closeContainer();
+				} finally {
+					dev.easyeconomy.config.ConfigManager.load(); // restore guiTheme
+				}
+			} finally {
+				PlayerSaves.clearTestScript();
+				setShopConfig(shop, original);
+				a.closeContainer();
+				a.getInventory().clearContent();
+				for (int i = 0; i < savedInv.size(); i++) {
+					a.getInventory().setItem(i, savedInv.get(i));
+				}
+				// stage 80 expects the balance stage 60 left behind (4978 + a sell)
+				console("eco set itest_a 4978");
+			}
+		});
+		stages.put(66, () -> {
+			// A plain-paper sale must never sweep tagged paper currency into
+			// its count. Exercise the real chest click and both carried paths.
+			ShopService shop = EasyEconomyMod.shop();
+			EconomyService eco = EasyEconomyMod.economy();
+			var original = shop.config();
+			var savedInv = new ArrayList<ItemStack>();
+			for (int i = 0; i < a.getInventory().getContainerSize(); i++) savedInv.add(a.getInventory().getItem(i).copy());
+			var cfg = new dev.easyeconomy.shop.ShopConfig();
+			var cat = new dev.easyeconomy.shop.ShopConfig.Category();
+			cat.name = "paper";
+			cat.icon = "minecraft:paper";
+			var entry = new dev.easyeconomy.shop.ShopConfig.Entry();
+			entry.item = "minecraft:paper";
+			entry.sellPrice = 2;
+			cat.items.add(entry);
+			cfg.categories.add(cat);
+			setShopConfig(shop, cfg);
+			try {
+				a.getInventory().clearContent();
+				console("eco set itest_a 100");
+				ItemStack coins = dev.easyeconomy.currency.CurrencyItems.coin(5, 3);
+				check("paper currency fixture is genuine tagged paper", coins.is(Items.PAPER) && dev.easyeconomy.currency.CurrencyItems.isCurrency(coins));
+				check("first-match sell refuses currency", shop.sell(a, coins).result() == ShopService.SellResult.IS_CURRENCY && bal(a) == 100);
+				check("clicked-entry sell refuses currency", shop.sell(a, coins, entry).result() == ShopService.SellResult.IS_CURRENCY && bal(a) == 100);
+				ShopGui.openRoot(a, shop, eco);
+				click(a, 0, ContainerInput.PICKUP);
+				var gui = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+				int chest = gui.getContainer().getContainerSize();
+				for (ContainerInput bad : new ContainerInput[] {ContainerInput.PICKUP_ALL, ContainerInput.QUICK_CRAFT, ContainerInput.SWAP, ContainerInput.THROW, ContainerInput.CLONE}) {
+					a.getInventory().setItem(0, new ItemStack(Items.PAPER, 4));
+					gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+					gui.clicked(0, 0, bad, a);
+					check("non-sale input leaves carried paper and balance: " + bad, bal(a) == 100 && a.containerMenu.getCarried().is(Items.PAPER) && a.containerMenu.getCarried().getCount() == 4);
+					gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				}
+				a.getInventory().setItem(0, new ItemStack(Items.PAPER, 4));
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				gui.clicked(0, 1, ContainerInput.PICKUP, a);
+				check("right click does not sell carried paper", bal(a) == 100 && a.containerMenu.getCarried().getCount() == 4);
+				gui.clicked(0, 1, ContainerInput.QUICK_MOVE, a);
+				check("shift right click does not sell carried paper", bal(a) == 100 && a.containerMenu.getCarried().is(Items.PAPER) && a.containerMenu.getCarried().getCount() == 4);
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				a.getInventory().setItem(0, coins.copy());
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				gui.clicked(0, 0, ContainerInput.PICKUP, a);
+				check("carried coin click pays nothing and returns genuine coins", bal(a) == 100 && ItemStack.isSameItemSameComponents(a.containerMenu.getCarried(), coins) && a.containerMenu.getCarried().getCount() == 3);
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				a.getInventory().setItem(0, ItemStack.EMPTY);
+				a.getInventory().setItem(9, coins.copy());
+				a.setItemSlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND, new ItemStack(Items.PAPER, 8));
+				ItemStack named = new ItemStack(Items.PAPER, 2);
+				named.set(DataComponents.CUSTOM_NAME, Component.literal("keep"));
+				a.getInventory().setItem(11, named.copy());
+				a.getInventory().setItem(10, new ItemStack(Items.PAPER, 6));
+				a.getInventory().setItem(0, new ItemStack(Items.PAPER, 4));
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				gui.clicked(0, 0, ContainerInput.QUICK_MOVE, a);
+				check("plain-paper shift sale pays for ten plain papers only", bal(a) == 120);
+				ItemStack kept = a.getInventory().getItem(9);
+				check("plain-paper shift sale leaves genuine currency in its original slot", ItemStack.isSameItemSameComponents(kept, coins) && kept.getCount() == 3);
+				check("plain-paper shift sale consumes only the ordinary paper", a.getInventory().getItem(10).isEmpty() && a.containerMenu.getCarried().isEmpty());
+				check("sweep leaves offhand paper untouched", a.getOffhandItem().is(Items.PAPER) && a.getOffhandItem().getCount() == 8);
+				check("sweep leaves named paper untouched", ItemStack.isSameItemSameComponents(a.getInventory().getItem(11), named) && a.getInventory().getItem(11).getCount() == 2);
+				// carried special-component items are refused as well.
+				gui = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+				chest = gui.getContainer().getContainerSize();
+				a.getInventory().setItem(0, named.copy());
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+				gui.clicked(0, 0, ContainerInput.PICKUP, a);
+				check("carried named paper is not sold", bal(a) == 120 && ItemStack.isSameItemSameComponents(a.containerMenu.getCarried(), named) && a.containerMenu.getCarried().getCount() == 2);
+				gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+
+			} finally {
+				setShopConfig(shop, original);
+				a.closeContainer();
+				a.getInventory().clearContent();
+				for (int i = 0; i < savedInv.size(); i++) a.getInventory().setItem(i, savedInv.get(i));
+				console("eco set itest_a 4978");
+			}
+		});
+		stages.put(67, () -> {
+			ShopService shop = EasyEconomyMod.shop();
+			EconomyService eco = EasyEconomyMod.economy();
+			var original = shop.config();
+			var savedInv = new ArrayList<ItemStack>();
+			for (int i = 0; i < a.getInventory().getContainerSize(); i++) savedInv.add(a.getInventory().getItem(i).copy());
+			var cfg = new dev.easyeconomy.shop.ShopConfig();
+			var cat = new dev.easyeconomy.shop.ShopConfig.Category();
+			cat.name = "component safety";
+			cat.icon = "minecraft:shulker_box";
+			var boxEntry = new dev.easyeconomy.shop.ShopConfig.Entry();
+			boxEntry.item = "minecraft:shulker_box";
+			boxEntry.sellPrice = 2;
+			var swordEntry = new dev.easyeconomy.shop.ShopConfig.Entry();
+			swordEntry.item = "minecraft:diamond_sword";
+			swordEntry.sellPrice = 2;
+			cat.items.add(boxEntry);
+			cat.items.add(swordEntry);
+			cfg.categories.add(cat);
+			setShopConfig(shop, cfg);
+			try {
+				a.getInventory().clearContent();
+				console("eco set itest_a 100");
+				ItemStack loaded = new ItemStack(Items.SHULKER_BOX);
+				loaded.set(DataComponents.CONTAINER, net.minecraft.world.item.component.ItemContainerContents.fromItems(java.util.List.of(new ItemStack(Items.DIAMOND, 12))));
+				ItemStack enchanted = new ItemStack(Items.DIAMOND_SWORD);
+				enchanted.enchant(server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT).getOrThrow(net.minecraft.world.item.enchantment.Enchantments.UNBREAKING), 1);
+				ItemStack[] special = {loaded, enchanted};
+				for (int slot = 0; slot < special.length; slot++) {
+					ShopGui.openRoot(a, shop, eco);
+					click(a, 0, ContainerInput.PICKUP);
+					var gui = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+					int chest = gui.getContainer().getContainerSize();
+					a.getInventory().setItem(0, special[slot].copy());
+					gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+					gui.clicked(slot, 0, ContainerInput.PICKUP, a);
+					check("carried extra components refuse sale: " + slot, bal(a) == 100 && ItemStack.isSameItemSameComponents(a.containerMenu.getCarried(), special[slot]));
+					gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+					a.getInventory().setItem(0, new ItemStack(special[slot].getItem()));
+					a.getInventory().setItem(9, special[slot].copy());
+					gui.clicked(chest + 27, 0, ContainerInput.PICKUP, a);
+					gui.clicked(slot, 0, ContainerInput.QUICK_MOVE, a);
+					check("sweep sells plain control only: " + slot, bal(a) == 102 && ItemStack.isSameItemSameComponents(a.getInventory().getItem(9), special[slot]));
+					a.closeContainer();
+					a.getInventory().clearContent();
+					console("eco set itest_a 100");
+				}
+			} finally {
+				setShopConfig(shop, original);
+				a.closeContainer();
+				a.getInventory().clearContent();
+				for (int i = 0; i < savedInv.size(); i++) a.getInventory().setItem(i, savedInv.get(i));
+				console("eco set itest_a 4978");
+			}
+		});
+		stages.put(68, () -> {
+			// The actual fallback zip, not a source-text check: custom values
+			// and rank-clamping must resolve through files inside this zip.
+			try {
+				var cfg = new dev.easyeconomy.config.EeConfig();
+				cfg.denominations = java.util.List.of(1L, 5L, 25L, 100L, 200L, 300L, 400L, 500L, 600L);
+				Path zip = Path.of("ee-selftest-custom-pack.zip").toAbsolutePath();
+				dev.easyeconomy.pack.PackBuilder.build(zip, cfg);
+				try (var z = new java.util.zip.ZipFile(zip.toFile())) {
+					for (int i = 0; i < cfg.denominations.size(); i++) {
+						long d = cfg.denominations.get(i);
+						String model = dev.easyeconomy.currency.CurrencyMath.coinItemModelName(d, cfg.denominations);
+						var def = z.getEntry("assets/easyeconomy/items/" + model + ".json");
+						check("custom pack contains issued model for " + d, def != null);
+						String body = new String(z.getInputStream(def).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+						var json = com.google.gson.JsonParser.parseString(body).getAsJsonObject();
+						String target = json.getAsJsonObject("model").get("model").getAsString();
+						check("custom pack model uses correct art rank for " + d, target.equals("easyeconomy:item/coin_tier" + Math.min(i, 7)));
+						check("custom pack carries target art model for " + d, z.getEntry("assets/easyeconomy/models/item/coin_tier" + Math.min(i, 7) + ".json") != null);
+					}
+				}
+				Files.delete(zip);
+			} catch (Exception e) {
+				throw new IllegalStateException("custom pack build failed", e);
+			}
+		});
 		stages.put(70, () -> {
 			// regression: the shop root reserves its last slot for the balance
 			// readout. at 54 categories (a full 6-row page) the last slot must
@@ -249,6 +954,70 @@ public final class SelfTest {
 			click(a, 0, ContainerInput.PICKUP); // cancel it
 			check("cancel returns listing", EasyEconomyMod.playerShop().all().isEmpty());
 			check("cancel returns item", countItem(a, Items.STONE) == 8 + 16);
+		});
+		stages.put(105, () -> {
+			// stale player-shop views. a view keeps a snapshot of the
+			// listings; a click after the list shifted must act on the listing
+			// the viewer saw (by id), never on whatever slid into the slot
+			var ps = EasyEconomyMod.playerShop();
+			a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.STONE, 4));
+			as(a, "ps sell 7");
+			a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.STONE, 5));
+			as(a, "ps sell 9");
+			check("two listings created", ps.all().size() == 2);
+			java.util.UUID firstId = ps.all().get(0).id;
+			java.util.UUID secondId = ps.all().get(1).id;
+			long bBefore = bal(b);
+			int bStone = countItem(b, Items.STONE);
+			PlayerShopGui.open(b, ps, EasyEconomyMod.economy());
+			var staleView = (net.minecraft.world.inventory.ChestMenu) b.containerMenu;
+			check("cancelled-from-under listing is removed", ps.cancel(a, firstId));
+			staleView.clicked(0, 0, ContainerInput.PICKUP, b); // stale slot 0 = first listing
+			check("stale buy of a gone listing charges nothing", bal(b) == bBefore);
+			check("stale buy delivers nothing", countItem(b, Items.STONE) == bStone);
+			check("the listing that slid into slot 0 is untouched",
+					ps.all().size() == 1 && ps.all().get(0).id.equals(secondId));
+			// stale double cancel: the old my-listings view clicked again
+			PlayerShopGui.open(a, ps, EasyEconomyMod.economy());
+			click(a, 49, ContainerInput.PICKUP); // my listings
+			var mineView = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+			int aStone = countItem(a, Items.STONE);
+			mineView.clicked(0, 0, ContainerInput.PICKUP, a); // cancel it
+			mineView.clicked(0, 0, ContainerInput.PICKUP, a); // stale second click on the same menu
+			check("double cancel returns the item exactly once", countItem(a, Items.STONE) == aStone + 5);
+			check("no listings left", ps.all().isEmpty());
+			a.closeContainer();
+			b.closeContainer();
+		});
+		stages.put(106, () -> {
+			// a damaged, renamed, enchanted stack survives list -> buy
+			// through the escrow json round trip with every component intact
+			var ps = EasyEconomyMod.playerShop();
+			var orig = new ItemStack(Items.DIAMOND_CHESTPLATE);
+			orig.setDamageValue(321);
+			orig.set(DataComponents.CUSTOM_NAME, Component.literal("Heirloom"));
+			orig.enchant(server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT)
+					.getOrThrow(net.minecraft.world.item.enchantment.Enchantments.UNBREAKING), 2);
+			a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, orig.copy());
+			as(a, "ps sell 5");
+			check("damaged renamed stack lists", ps.all().size() == 1 && a.getMainHandItem().isEmpty());
+			long aBefore = bal(a);
+			long bBefore = bal(b);
+			PlayerShopGui.open(b, ps, EasyEconomyMod.economy());
+			click(b, 0, ContainerInput.PICKUP);
+			ItemStack got = ItemStack.EMPTY;
+			for (int i = 0; i < b.getInventory().getContainerSize(); i++) {
+				if (b.getInventory().getItem(i).is(Items.DIAMOND_CHESTPLATE)) {
+					got = b.getInventory().getItem(i);
+				}
+			}
+			check("buyer charged and seller paid", bal(b) == bBefore - 5 && bal(a) == aBefore + 5);
+			check("delivered stack equals the listed one, every component", ItemStack.isSameItemSameComponents(orig, got));
+			check("delivered damage value kept", got.getDamageValue() == 321);
+			got.setCount(0);
+			console("eco set itest_b " + bBefore);
+			console("eco set itest_a " + aBefore);
+			b.closeContainer();
 		});
 		stages.put(110, () -> b.awardStat(Stats.ENTITY_KILLED.get(EntityTypes.ZOMBIE), 100));
 		stages.put(145, () -> {
@@ -375,7 +1144,7 @@ public final class SelfTest {
 			check("just-over-balance withdraw refused", bal(a) == before);
 			check("no coins materialized", coinValue(a) == 5); // the 5 from stage 258
 		});
-		stages.put(262, () -> {
+		stages.put(254, () -> {
 			// config validation: impossible admin values must be replaced by
 			// defaults with a loud log, never used silently. The live config
 			// is swapped, loaded, checked and restored inside one tick.
@@ -474,6 +1243,14 @@ public final class SelfTest {
 					}
 				}
 				check("rate map full still 429", httpGet(base + dev.easyeconomy.pack.PackServer.PACK_PATH, "GET") == 429);
+				java.lang.reflect.Field executorField = dev.easyeconomy.pack.PackServer.class.getDeclaredField("executor");
+				executorField.setAccessible(true);
+				var executor = (java.util.concurrent.ExecutorService) executorField.get(packs);
+				packs.stop();
+				check("pack stop terminates its request executor", executor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS));
+				packs.start(cfg, zip);
+				check("pack restart serves requests with a fresh executor", httpGet(base + dev.easyeconomy.pack.PackServer.PACK_PATH, "GET") == 200);
+
 			} catch (Exception e) {
 				throw new IllegalStateException("pack server stage failed", e);
 			} finally {
@@ -627,6 +1404,15 @@ public final class SelfTest {
 		});
 		stages.put(265, () -> {
 			EconomyService eco = EasyEconomyMod.economy();
+			// leave one live listing behind for the restart: the verify phase
+			// must find it intact and buy it while its seller is offline
+			var heir = new ItemStack(Items.DIAMOND_CHESTPLATE);
+			heir.setDamageValue(321);
+			heir.set(DataComponents.CUSTOM_NAME, Component.literal("Heirloom"));
+			a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, heir);
+			as(a, "ps sell 11");
+			check("restart listing created", EasyEconomyMod.playerShop().all().size() == 1 && a.getMainHandItem().isEmpty());
+			pendingListingId = EasyEconomyMod.playerShop().all().get(0).id.toString();
 			check("accounts flush", eco.save());
 			EasyEconomyMod.shop().saveLimits();
 			EasyEconomyMod.challenges().saveProgress();
@@ -636,6 +1422,7 @@ public final class SelfTest {
 				props.setProperty("uuidB", b.getUUID().toString());
 				props.setProperty("balA", Long.toString(bal(a)));
 				props.setProperty("balB", Long.toString(bal(b)));
+				props.setProperty("listingId", pendingListingId);
 				Path file = eco.dataDir().resolve("selftest.properties");
 				Files.createDirectories(file.getParent());
 				try (OutputStream out = Files.newOutputStream(file)) {
@@ -708,8 +1495,23 @@ public final class SelfTest {
 			gui.clicked(0, 0, ContainerInput.PICKUP_ALL, a);
 			check("double-click gather blocked in the gui rows",
 					gui.getCarried().isEmpty() && ItemStack.isSameItemSameComponents(gui.getContainer().getItem(0), firstButton));
-			gui.clicked(0, 0, ContainerInput.PICKUP, a); // a real button click still works
-			check("button clicks still take nothing", a.containerMenu.getCarried().isEmpty());
+			// the drag-paint click above already reached the button row (a chest-row
+			// click of any input kind is forwarded) and opened a category, so the
+			// final click needs a fresh root menu to be the thing under test
+			ShopGui.openRoot(a, EasyEconomyMod.shop(), EasyEconomyMod.economy());
+			check("fresh root menu before the final click: a new menu, slot 0 is the first button",
+					a.containerMenu != gui && a.containerMenu instanceof net.minecraft.world.inventory.ChestMenu
+							&& ItemStack.isSameItemSameComponents(
+									((net.minecraft.world.inventory.ChestMenu) a.containerMenu).getContainer().getItem(0), firstButton));
+			var root = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+			root.clicked(0, 0, ContainerInput.PICKUP, a); // a real button click still works
+			check("a button click still acts: it opens the category", a.containerMenu != root);
+			// the cursor of the replaced menu is settled into the inventory on
+			// close, so a stolen button would show up there, not on the cursor
+			check("button clicks take nothing: no button item lands in the inventory",
+					countItem(a, firstButton.getItem()) == 0 && a.containerMenu.getCarried().isEmpty());
+			check("button clicks leave the old gui row untouched",
+					ItemStack.isSameItemSameComponents(root.getContainer().getItem(0), firstButton));
 			a.closeContainer();
 			a.getInventory().clearContent();
 
@@ -724,6 +1526,8 @@ public final class SelfTest {
 	}
 
 	// ---------- verify phase ----------
+
+	private static String pendingListingId = "";
 
 	private static void planVerify() {
 		stages.put(20, () -> {
@@ -741,7 +1545,25 @@ public final class SelfTest {
 				check("buy limit survived restart", EasyEconomyMod.shop().limitRemaining(uuidA, netherite) == 0);
 				check("challenge state survived restart", EasyEconomyMod.challenges().isDone(uuidB, "zombie-slayer"));
 				check("challenge cooldown survived restart", EasyEconomyMod.challenges().cooldownLeft(uuidB, "wither-skull") > 0);
-				check("escrow survived restart", EasyEconomyMod.playerShop().all().isEmpty());
+				var survivors = EasyEconomyMod.playerShop().all();
+				check("escrow survived restart: the live listing is still there",
+						survivors.size() == 1 && survivors.get(0).id.toString().equals(props.getProperty("listingId")));
+				check("seller is offline after the restart", server.getPlayerList().getPlayer(uuidA) == null);
+				ServerPlayer buyer = fakePlayer("itest_c");
+				console("eco set itest_c 100");
+				dev.easyeconomy.pshop.PlayerShopGui.open(buyer, EasyEconomyMod.playerShop(), eco);
+				click(buyer, 0, ContainerInput.PICKUP);
+				check("offline seller is paid by uuid", eco.core().balance(uuidA) == balA + 11);
+				check("buyer charged for the restored listing", bal(buyer) == 100 - 11);
+				ItemStack heir = ItemStack.EMPTY;
+				for (int i = 0; i < buyer.getInventory().getContainerSize(); i++) {
+					if (buyer.getInventory().getItem(i).is(Items.DIAMOND_CHESTPLATE)) {
+						heir = buyer.getInventory().getItem(i);
+					}
+				}
+				check("restored listing delivers the stack with damage and name",
+						heir.getDamageValue() == 321 && Component.literal("Heirloom").equals(heir.get(DataComponents.CUSTOM_NAME)));
+				check("restored listing is consumed by the buy", EasyEconomyMod.playerShop().all().isEmpty());
 				EasyEconomyMod.LOGGER.info("SELFTEST VERIFY DONE");
 			} catch (Exception e) {
 				throw new IllegalStateException("verify phase failed", e);

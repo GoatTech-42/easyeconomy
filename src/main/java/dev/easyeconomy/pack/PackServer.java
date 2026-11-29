@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
 
 // Serves exactly one static file at /easyeconomy-pack.zip. Off by default.
 // Every other path is a 404, non-GET is a 405, and each client address gets
@@ -23,6 +24,7 @@ public final class PackServer {
 	private static final int MAX_TRACKED_IPS = 4096;
 
 	private HttpServer server;
+	private ExecutorService executor;
 	private Path file;
 	private final Map<String, Long> lastServed = new HashMap<>();
 
@@ -59,7 +61,8 @@ public final class PackServer {
 				EasyEconomyMod.LOGGER.warn("pack request from {} failed: {}", ip, e.getMessage());
 			}
 		});
-		server.setExecutor(Executors.newFixedThreadPool(2));
+		executor = Executors.newFixedThreadPool(2);
+		server.setExecutor(executor);
 		server.start();
 		EasyEconomyMod.LOGGER.info("serving resource pack at http://{}:{}{}", config.bind, config.port, PACK_PATH);
 	}
@@ -68,6 +71,12 @@ public final class PackServer {
 		if (server != null) {
 			server.stop(1);
 			server = null;
+		}
+		if (executor != null) {
+			executor.shutdownNow();
+			executor = null;
+		}
+		synchronized (lastServed) {
 			lastServed.clear();
 		}
 	}

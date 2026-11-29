@@ -37,7 +37,7 @@ import java.util.zip.ZipOutputStream;
 // rank, replacing the static default-denomination files the builtin pack
 // carries.
 public final class PackBuilder {
-	private static final int MAX_TIER = 7;
+	private static final int MAX_TIER = CurrencyMath.MAX_COIN_TIER;
 
 	// everything under /resourcepacks/gui/ except pack.mcmeta, pack.png and
 	// the config-driven coin item files, copied verbatim (real pack layout)
@@ -92,6 +92,7 @@ public final class PackBuilder {
 		for (int tier = 0; tier <= MAX_TIER; tier++) {
 			files.add("assets/easyeconomy/textures/item/coin_tier" + tier + ".png");
 			files.add("assets/easyeconomy/models/item/coin_tier" + tier + ".json");
+			files.add("assets/easyeconomy/items/coin_tier" + tier + ".json");
 		}
 		for (String icon : guiIcons) {
 			files.add("assets/easyeconomy/textures/item/gui/" + icon + ".png");

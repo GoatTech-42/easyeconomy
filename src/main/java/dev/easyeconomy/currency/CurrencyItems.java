@@ -44,7 +44,8 @@ public final class CurrencyItems {
 				? capitalize(config.currencySingular)
 				: denomination + " " + capitalize(config.currencyPlural);
 		stack.set(DataComponents.ITEM_NAME, Component.literal(name));
-		stack.set(DataComponents.ITEM_MODEL, Identifier.fromNamespaceAndPath("easyeconomy", "coin_" + denomination));
+		stack.set(DataComponents.ITEM_MODEL, Identifier.fromNamespaceAndPath("easyeconomy",
+				CurrencyMath.coinItemModelName(denomination, config.denominations)));
 		return stack;
 	}
 

@@ -198,6 +198,41 @@ public final class TestEconomyCore {
 		check("fit degenerate long tail drops base",
 				degenerate.equals("… · 9223372036.9B") && TitleFit.width(degenerate) <= TitleFit.TITLE_BUDGET_PX);
 
+		// coin item models: every denomination must resolve to an item
+		// definition the builtin pack really ships, not only the five
+		// default values
+		List<Long> custom = List.of(1L, 5L, 25L, 100L);
+		check("custom denomination 25 uses its rank tier", dev.easyeconomy.currency.CurrencyMath.coinModelName(25, custom).equals("coin_tier2"));
+		check("smallest denomination is tier 0", dev.easyeconomy.currency.CurrencyMath.coinModelName(1, custom).equals("coin_tier0"));
+		List<Long> many = List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L);
+		check("ranks past 7 clamp to the last tier", dev.easyeconomy.currency.CurrencyMath.coinModelName(10, many).equals("coin_tier7"));
+		check("unsorted config still ranks ascending", dev.easyeconomy.currency.CurrencyMath.coinModelName(25, List.of(100L, 25L, 1L, 5L)).equals("coin_tier2"));
+		for (int t = 0; t <= 7; t++) {
+			String res = "/resourcepacks/gui/assets/easyeconomy/items/coin_tier" + t + ".json";
+			try (java.io.InputStream in = TestEconomyCore.class.getResourceAsStream(res)) {
+				check("builtin pack ships items/coin_tier" + t + ".json", in != null);
+				String body = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+				check("coin_tier" + t + " definition points at its model", body.contains("\"easyeconomy:item/coin_tier" + t + "\""));
+			}
+		}
+		// existing default-value definitions keep working and agree with the tier mapping
+		List<Long> defaults = List.of(1L, 5L, 10L, 50L, 100L);
+		for (long d : defaults) {
+			String tier = dev.easyeconomy.currency.CurrencyMath.coinModelName(d, defaults);
+			try (java.io.InputStream defIn = TestEconomyCore.class.getResourceAsStream("/resourcepacks/gui/assets/easyeconomy/items/coin_" + d + ".json");
+					java.io.InputStream tierIn = TestEconomyCore.class.getResourceAsStream("/resourcepacks/gui/assets/easyeconomy/items/" + tier + ".json")) {
+				check("default coin_" + d + " definition still shipped", defIn != null && tierIn != null);
+				check("default coin_" + d + " agrees with " + tier,
+						new String(defIn.readAllBytes()).equals(new String(tierIn.readAllBytes())));
+			}
+		}
+
+		for (long d : List.of(1L, 5L, 10L, 50L, 100L)) {
+			check("default coin model stays stack-compatible: " + d,
+					dev.easyeconomy.currency.CurrencyMath.coinItemModelName(d, List.of(1L, 5L, 10L, 50L, 100L)).equals("coin_" + d));
+		}
+		check("custom25 coin uses a shipped tier", dev.easyeconomy.currency.CurrencyMath.coinItemModelName(25, List.of(1L, 5L, 25L, 100L)).equals("coin_tier2"));
+		check("reranked default100 uses its configured tier", dev.easyeconomy.currency.CurrencyMath.coinItemModelName(100, List.of(1L, 5L, 25L, 100L)).equals("coin_tier3"));
 		System.out.println("PASS " + checks + " assertions");
 
 	}

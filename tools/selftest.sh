@@ -30,6 +30,9 @@ trap cleanup EXIT
 run_phase() {
   local phase=$1 marker=$2
   rm -f run/logs/latest.log
+  # the run phase expects an empty player shop; a verify phase that died
+  # earlier leaves its restart listing behind
+  [ "$phase" = run ] && rm -f run/easyeconomy/listings.json
   setsid gradle runServer -PeeSelftest=$phase --no-daemon --console=plain -q > /tmp/easyeconomy-selftest-$phase.out 2>&1 &
   LEADER=$!
   START=""; local pgid=""

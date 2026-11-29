@@ -71,4 +71,32 @@ public final class CurrencyMath {
 		}
 		return sum;
 	}
+	// Highest coin art tier shipped in the pack (coin_tier0..coin_tier7).
+	public static final int MAX_COIN_TIER = 7;
+
+	// Name (under easyeconomy:items/) of the item definition a coin of this
+	// denomination renders with: the rank of the value among the configured
+	// denominations, clamped to the shipped art tiers. The pack ships one
+	// fixed definition per tier, so any configured value resolves to a real
+	// definition instead of a missing model. PackBuilder uses the same rank.
+	public static String coinModelName(long denomination, List<Long> denominations) {
+		List<Long> sorted = validate(denominations);
+		int rank = sorted.indexOf(denomination);
+		if (rank < 0) {
+			rank = 0;
+		}
+		return "coin_tier" + Math.min(rank, MAX_COIN_TIER);
+	}
+
+	// Preserve the original item model component for the shipped defaults
+	// so newly issued coins still stack with coins already in circulation.
+	public static String coinItemModelName(long denomination, List<Long> denominations) {
+		List<Long> sorted = validate(denominations);
+		List<Long> defaults = List.of(1L, 5L, 10L, 50L, 100L);
+		int rank = sorted.indexOf(denomination);
+		if (rank >= 0 && rank < defaults.size() && defaults.get(rank) == denomination) {
+			return "coin_" + denomination;
+		}
+		return coinModelName(denomination, denominations);
+	}
 }

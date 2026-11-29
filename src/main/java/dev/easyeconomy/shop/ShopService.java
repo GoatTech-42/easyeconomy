@@ -198,6 +198,10 @@ public final class ShopService {
 		if (id == null) {
 			return new SellOutcome(SellResult.NO_PRICE, 0, 0);
 		}
+		// same guard order in both overloads: whole items only, then the scan
+		if (held.isDamaged()) {
+			return new SellOutcome(SellResult.DAMAGED, 0, 0);
+		}
 		ShopConfig.Entry match = null;
 		for (ShopConfig.Category cat : config.categories) {
 			for (ShopConfig.Entry e : cat.items) {
@@ -213,9 +217,39 @@ public final class ShopService {
 		if (match == null) {
 			return new SellOutcome(SellResult.NO_PRICE, 0, 0);
 		}
+		return sellAt(player, held, match, id);
+	}
+
+	// Sells the whole held stack at the price of the exact entry the seller
+	// chose, such as the shop button they clicked. /sell keeps the first
+	// match above; when two entries list the same item at different sell
+	// prices, this path pays the price the clicked entry advertised.
+	public synchronized SellOutcome sell(ServerPlayer player, ItemStack held, ShopConfig.Entry entry) {
+		if (held.isEmpty()) {
+			return new SellOutcome(SellResult.NO_ITEM, 0, 0);
+		}
+		if (CurrencyItems.denominationOf(held) > 0) {
+			return new SellOutcome(SellResult.IS_CURRENCY, 0, 0);
+		}
+		Identifier id = BuiltInRegistries.ITEM.getKey(held.getItem());
+		if (id == null) {
+			return new SellOutcome(SellResult.NO_PRICE, 0, 0);
+		}
+		// same guard order in both overloads: whole items only, then the
+		// entry-specific lookup
+		if (held.isDamaged()) {
+			return new SellOutcome(SellResult.DAMAGED, 0, 0);
+		}
+		if (entry.sellPrice <= 0 || !id.toString().equals(entry.item)) {
+			return new SellOutcome(SellResult.NO_PRICE, 0, 0);
+		}
+		return sellAt(player, held, entry, id);
+	}
+
+	private SellOutcome sellAt(ServerPlayer player, ItemStack held, ShopConfig.Entry entry, Identifier id) {
 		long value;
 		try {
-			value = Math.multiplyExact(match.sellPrice, held.getCount());
+			value = Math.multiplyExact(entry.sellPrice, held.getCount());
 		} catch (ArithmeticException e) {
 			return new SellOutcome(SellResult.OVER_MAX, 0, 0);
 		}
@@ -230,7 +264,7 @@ public final class ShopService {
 		return new SellOutcome(SellResult.OK, value, held.getCount());
 	}
 
-	public enum SellResult { OK, NO_ITEM, NO_PRICE, IS_CURRENCY, OVER_MAX, FAILED }
+	public enum SellResult { OK, NO_ITEM, NO_PRICE, IS_CURRENCY, DAMAGED, OVER_MAX, FAILED }
 
 	public record SellOutcome(SellResult result, long value, int count) {
 	}
