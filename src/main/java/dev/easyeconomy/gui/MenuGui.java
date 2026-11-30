@@ -207,9 +207,9 @@ public abstract class MenuGui {
 					.append(Component.literal(text).withStyle(style -> style
 							.withFont(net.minecraft.network.chat.FontDescription.DEFAULT)
 							.withItalic(false)
-							// dark on the vanilla-light skin (same as vanilla's
-							// container label #404040); white was for the dark skin
-							.withColor(net.minecraft.network.chat.TextColor.fromRgb(0x404040))
+							// white on the dark skin; dark #404040 was for the
+							// vanilla-light skin
+							.withColor(net.minecraft.network.chat.TextColor.fromRgb(0xF5F5F5))
 							.withBold(true)));
 		}
 		return Component.literal(text)

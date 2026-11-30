@@ -690,8 +690,8 @@ public final class SelfTest {
 							frameFont instanceof net.minecraft.network.chat.FontDescription.Resource r
 									&& r.id().equals(net.minecraft.resources.Identifier.fromNamespaceAndPath("easyeconomy", "gui")));
 					var textStyle = sibs.get(0).getStyle();
-					check("text run is dark and bold on the vanilla-light skin",
-							textStyle.isBold() && textStyle.getColor() != null && textStyle.getColor().getValue() == 0x404040);
+					check("text run is white and bold on the dark skin",
+							textStyle.isBold() && textStyle.getColor() != null && textStyle.getColor().getValue() == 0xF5F5F5);
 
 					// an over-long unicode category name, with an emoji to prove
 					// surrogate pairs survive truncation
