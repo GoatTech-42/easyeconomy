@@ -15,26 +15,50 @@ SCALE = 3
 ASCII = Image.open(os.path.join(VAN, "textures/font/ascii.png")).convert("RGBA")
 
 
+def glyph_ink(ch):
+    """Trimmed ink of one ascii.png glyph: (tinted-ready crop, ink width).
+    The vanilla default font advances each glyph by its measured ink width
+    + 1 (space = 4), not a fixed 6px - a fixed advance renders as uneven
+    gaps ('I nvent ory'), which is a preview artifact, not the client."""
+    code = ord(ch)
+    if code == 32:
+        return None, 4
+    if not (32 <= code < 127):
+        return None, 0
+    gx, gy = (code % 16) * 8, (code // 16) * 8
+    glyph = ASCII.crop((gx, gy, gx + 8, gy + 8)).convert("RGBA")
+    bb = glyph.getchannel("A").getbbox()
+    if not bb:
+        return None, 4
+    l, t, r, b = bb
+    return glyph.crop((l, 0, r, 8)), r - l
+
+
 def draw_text(img, x, y, text, color, bold=False):
     for ch in text:
-        code = ord(ch)
-        if 32 <= code < 127:
-            gx, gy = (code % 16) * 8, (code // 16) * 8
-            glyph = ASCII.crop((gx, gy, gx + 8, gy + 8))
-            # trim to 6px advance like vanilla default font approx
-            tinted = Image.new("RGBA", (8, 8), (0, 0, 0, 0))
-            src = glyph.load()
+        ink, adv = glyph_ink(ch)
+        if ink is not None:
+            tinted = Image.new("RGBA", ink.size, (0, 0, 0, 0))
+            src = ink.load()
             dst = tinted.load()
-            for yy in range(8):
-                for xx in range(8):
+            for yy in range(ink.height):
+                for xx in range(ink.width):
                     r, g, b, a = src[xx, yy]
                     if a > 0 and (r + g + b) > 0:
                         dst[xx, yy] = color + (a,)
             img.alpha_composite(tinted, (x, y))
             if bold:
                 img.alpha_composite(tinted, (x + 1, y))
-        x += 6
+        x += adv + (1 if bold else 0)
     return x
+
+
+def text_width(text, bold=False):
+    w = 0
+    for ch in text:
+        _, adv = glyph_ink(ch)
+        w += adv + (1 if bold else 0)
+    return w
 
 
 def slot_items(rows):
@@ -73,9 +97,10 @@ def render(rows, title, out):
             canvas.alpha_composite(item, (40 + cx + 1, 40 + cy + 1))
     canvas.alpha_composite(bg, (40, 40))
 
-    # themed title is dark (#404040) on the vanilla-light skin, matching
-    # MenuGui.styledTitle; white was for the old dark skin.
-    draw_text(canvas, 40 + 8, 40 + 6, title, (64, 64, 64), bold=True)
+    # themed title is white bold (#F5F5F5) on the dark skin, matching
+    # MenuGui.styledTitle; the Inventory label stays the client's dark
+    # #404040 and sits on the skin's nameplate
+    draw_text(canvas, 40 + 8, 40 + 6, title, (245, 245, 245), bold=True)
     draw_text(canvas, 40 + 8, 40 + 20 + 18 * rows, "Inventory", (64, 64, 64))
 
     canvas = canvas.resize((canvas.width * SCALE, canvas.height * SCALE), Image.NEAREST)
