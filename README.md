@@ -16,9 +16,10 @@ a server-side fabric economy mod for minecraft 26.3. geyser friendly by design (
   skin: drawn backgrounds, pack icons on menu buttons. the legacy
   guiTitleBadge flag is kept as an alias and now enables the same full
   theme. while the pack is on, plain chests and barrels also draw in the
-  vanilla-light style (the menus' slot cutouts show through to it). bedrock players
-  through geyser always get the plain vanilla look (their client can't draw
-  java font glyphs)
+  vanilla-light style (the menus' slot cutouts show through to it). the
+  font-drawn menu skin is java-only (bedrock clients can't draw java font
+  glyphs), but menu button icons and coin art reach bedrock players too -
+  see the geyser section below.
 
 needs fabric loader and fabric api on the server only. clients need nothing
 to join and play, but coins carry a custom item model that only the resource
@@ -38,6 +39,19 @@ items and chat, which geyser translates for bedrock clients, so commands work
 the same. this is a design assertion from using only vanilla ui elements -
 verified against geyser's documented translation behavior, not on a live
 bedrock client.
+
+menu icons on bedrock: the mod builds a bedrock resource pack
+(easyeconomy-bedrock.mcpack) and a geyser custom-item mapping next to the
+java pack zip, carrying the menu button icons and the coin art. with geyser
+installed (config/Geyser-Fabric exists) they are copied into geyser's packs/
+and custom_mappings/ folders automatically; set bedrockPack in the config to
+turn the build or the install off. geyser reads those folders at startup, so
+a change logs a restart reminder, and geyser's enable-custom-content option
+must be on. what bedrock players then see: the pack's icons on the menu
+buttons and the coin art on currency, in the vanilla chest frame - the
+drawn menu background and painted title stay java-only, and item icons
+only appear while guiTheme (or guiTitleBadge) is on. without the mapping,
+bedrock menus show the plain carrier items, never broken textures.
 
 if you also run floodgate on the server, easyeconomy notices it (soft
 dependency, nothing else is used) and logs when a bedrock player joins, so

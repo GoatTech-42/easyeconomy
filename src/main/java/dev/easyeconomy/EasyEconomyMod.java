@@ -108,6 +108,19 @@ public final class EasyEconomyMod implements ModInitializer {
 			pack = null;
 		}
 		try {
+			if (config.bedrockPack.enabled) {
+				dev.easyeconomy.pack.BedrockPackBuilder.Built bedrock = dev.easyeconomy.pack.BedrockPackBuilder
+						.build(economy.dataDir(), config);
+				if (config.bedrockPack.installIntoGeyser) {
+					dev.easyeconomy.pack.BedrockPackBuilder.installIntoGeyser(bedrock);
+				}
+			}
+		} catch (Exception e) {
+			// the bedrock pack is an add-on; a failure here must never take
+			// down the java pack or the server
+			LOGGER.error("failed to build the bedrock resource pack", e);
+		}
+		try {
 			if (config.packServer.enabled && pack != null) {
 				packServer.start(config.packServer, pack.zip());
 			} else {

@@ -260,12 +260,15 @@ public abstract class MenuGui {
 		return stack;
 	}
 
-	// A button with a pack icon model. The custom model is only set for
-	// themed players; everyone else gets the plain vanilla item, so menus
-	// stay readable without the pack and on Bedrock.
+	// A button with a pack icon model. The custom model is set whenever the
+	// theme is on, for bedrock players too: with the bedrock pack installed
+	// geyser maps the model to the matching bedrock custom item, and without
+	// it geyser simply shows the plain carrier item - never a broken
+	// texture. The font-drawn menu skin stays java-only (see styledTitle).
 	protected ItemStack display(Item item, String guiModel, String name, List<String> lore) {
 		ItemStack stack = display(item, name, lore);
-		if (themed()) {
+		dev.easyeconomy.config.EeConfig config = dev.easyeconomy.config.ConfigManager.get();
+		if (config.guiTheme || config.guiTitleBadge) {
 			stack.set(DataComponents.ITEM_MODEL,
 					net.minecraft.resources.Identifier.fromNamespaceAndPath("easyeconomy", "gui/" + guiModel));
 		}

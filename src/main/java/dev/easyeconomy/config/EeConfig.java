@@ -13,12 +13,27 @@ public final class EeConfig {
 	// skin chest menus with the pack's dark gui theme (custom backgrounds
 	// drawn through the title font, pack icons on menu buttons). only turn
 	// this on when the resource pack is enforced on the server; without the
-	// pack the skin glyphs render as boxes. bedrock players through geyser
-	// always get the plain look, either way.
+	// pack the skin glyphs render as boxes. the font-drawn menu skin is
+	// java-only, but menu button icons reach bedrock players too when the
+	// bedrock pack below is installed in geyser.
 	public boolean guiTheme = false;
 	// legacy alias for guiTheme, kept so existing configs keep working
 	public boolean guiTitleBadge = false;
+	// bedrock players through geyser: build a bedrock resource pack
+	// (.mcpack) and a geyser custom-item mapping so menu button icons and
+	// coins show the pack art on bedrock clients. with installIntoGeyser
+	// (and geyser installed) both files are copied into geyser's folders
+	// (config/Geyser-Fabric/packs and config/Geyser-Fabric/custom_mappings);
+	// a restart is needed when they change, and geyser's
+	// enable-custom-content option must be on. the menu frame and title
+	// stay vanilla on bedrock - only item icons carry over.
+	public BedrockPack bedrockPack = new BedrockPack();
 	public PackServer packServer = new PackServer();
+
+	public static final class BedrockPack {
+		public boolean enabled = true;
+		public boolean installIntoGeyser = true;
+	}
 
 	public static final class PackServer {
 		public boolean enabled = false;
