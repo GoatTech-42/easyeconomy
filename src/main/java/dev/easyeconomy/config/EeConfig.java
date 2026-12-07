@@ -28,6 +28,10 @@ public final class EeConfig {
 	// enable-custom-content option must be on. the menu frame and title
 	// stay vanilla on bedrock - only item icons carry over.
 	public BedrockPack bedrockPack = new BedrockPack();
+	// bedrock players (floodgate) get the menus as native bedrock forms
+	// instead of chest guis. java players are never affected. turn off to
+	// give bedrock players the chest menus again.
+	public boolean bedrockForms = true;
 	public PackServer packServer = new PackServer();
 
 	public static final class BedrockPack {

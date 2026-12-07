@@ -114,6 +114,7 @@ public final class SelfTest {
 			b = fakePlayer("itest_b");
 			check("fake players joined", server.getPlayerList().getPlayers().size() >= 2);
 		});
+		stages.put(22, SelfTest::bedrockFormsStage);
 		stages.put(25, () -> {
 			console("eco give itest_a 100");
 			check("eco give", bal(a) == 150);
@@ -1523,6 +1524,170 @@ public final class SelfTest {
 							"easyeconomy".equals(id.getNamespace()) && "toast/zombie-slayer".equals(id.getPath())));
 			check("challenge completion toast sent", toastSeen);
 		});
+	}
+
+	// ---------- bedrock forms ----------
+
+	private static final ArrayList<dev.easyeconomy.forms.FormModel> sentForms = new ArrayList<>();
+
+	private static dev.easyeconomy.forms.FormModel lastForm() {
+		check("a form was sent", !sentForms.isEmpty());
+		return sentForms.get(sentForms.size() - 1);
+	}
+
+	private static dev.easyeconomy.forms.FormModel.Menu lastMenu() {
+		dev.easyeconomy.forms.FormModel form = lastForm();
+		check("last form is a menu", form instanceof dev.easyeconomy.forms.FormModel.Menu);
+		return (dev.easyeconomy.forms.FormModel.Menu) form;
+	}
+
+	// Bedrock players get native forms, not chest menus. The sender is
+	// swapped for a capture (no bedrock client here), and the menu callbacks
+	// are driven exactly as cumulus drives them after a tap. Uses its own two
+	// players and leaves the player shop empty, so the other stages are
+	// untouched.
+	private static void bedrockFormsStage() {
+		ServerPlayer c = fakePlayer("itest_bc");
+		ServerPlayer d = fakePlayer("itest_bd");
+		dev.easyeconomy.util.Bedrock.markForTest(c.getUUID());
+		dev.easyeconomy.util.Bedrock.markForTest(d.getUUID());
+		dev.easyeconomy.forms.BedrockForms.setSender((id, model) -> sentForms.add(model));
+		try {
+			ShopService shop = EasyEconomyMod.shop();
+			EconomyService eco = EasyEconomyMod.economy();
+			console("eco give itest_bc 10000");
+			long start = bal(c);
+
+			// root: a form, no chest, one button per category, balance as text
+			ShopGui.openRoot(c, shop, eco);
+			check("bedrock: no chest menu opens", !(c.containerMenu instanceof net.minecraft.world.inventory.ChestMenu));
+			var root = lastMenu();
+			check("bedrock root title", root.title().startsWith("Shop"));
+			check("bedrock root: one button per category, balance hidden",
+					root.buttons().size() == shop.config().categories.size());
+			check("bedrock root shows the balance as text", root.content().contains("Balance"));
+			check("bedrock root button carries name and detail",
+					root.buttons().get(0).contains("\n") && root.buttons().get(0).startsWith(shop.config().categories.get(0).name));
+
+			// category: item buttons plus Back
+			root.onPick().accept(0);
+			var cat = lastMenu();
+			check("bedrock category title", cat.title().startsWith(shop.config().categories.get(0).name));
+			check("bedrock category: items plus back",
+					cat.buttons().size() == shop.config().categories.get(0).items.size() + 1);
+			check("bedrock item button has price line", cat.buttons().get(0).contains("Buy:"));
+
+			// diamond: amount picker, then the normal buy path
+			cat.onPick().accept(0);
+			check("bedrock item tap opens the amount picker", lastForm() instanceof dev.easyeconomy.forms.FormModel.Amount);
+			var amount = (dev.easyeconomy.forms.FormModel.Amount) lastForm();
+			check("bedrock amount range starts at 1", amount.min() == 1 && amount.max() >= 3);
+			int before = sentForms.size();
+			amount.onSubmit().accept(3);
+			check("bedrock buy 3 diamonds debits 300", bal(c) == start - 300);
+			check("bedrock buy 3 diamonds delivers", countItem(c, Items.DIAMOND) == 3);
+			check("bedrock buy reopens the category form", sentForms.size() == before + 1 && lastMenu().title().startsWith(shop.config().categories.get(0).name));
+
+			// buy limit: netherite is limited to 2
+			lastMenu().onPick().accept(1);
+			var nether = (dev.easyeconomy.forms.FormModel.Amount) lastForm();
+			check("bedrock amount capped by the buy limit", nether.max() == 2);
+			nether.onSubmit().accept(2);
+			check("bedrock buy 2 netherite debits 5000", bal(c) == start - 300 - 5000);
+			lastMenu().onPick().accept(1);
+			check("bedrock limit reached: no amount picker, back to the menu",
+					lastForm() instanceof dev.easyeconomy.forms.FormModel.Menu && bal(c) == start - 300 - 5000);
+
+			// dismissing the picker returns to the menu, no charge
+			lastMenu().onPick().accept(0);
+			((dev.easyeconomy.forms.FormModel.Amount) lastForm()).onClose().run();
+			check("bedrock dismissed picker costs nothing", lastForm() instanceof dev.easyeconomy.forms.FormModel.Menu
+					&& bal(c) == start - 300 - 5000);
+
+			// poor player: no picker
+			ShopGui.openRoot(d, shop, eco);
+			lastMenu().onPick().accept(0);
+			lastMenu().onPick().accept(1);
+			check("bedrock unaffordable item opens no picker, balance untouched",
+					lastForm() instanceof dev.easyeconomy.forms.FormModel.Menu && bal(d) == 50);
+
+			// back button returns to the root form
+			var catMenu = lastMenu();
+			catMenu.onPick().accept(catMenu.buttons().size() - 1);
+			check("bedrock back returns to categories", lastMenu().buttons().size() == shop.config().categories.size());
+
+			// player shop: confirm before buying, confirm before cancelling
+			c.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.STONE, 4));
+			as(c, "ps sell 20");
+			check("bedrock test listing created", EasyEconomyMod.playerShop().all().size() == 1);
+			long dBefore = bal(d);
+			PlayerShopGui.open(d, EasyEconomyMod.playerShop(), EasyEconomyMod.economy());
+			var psMenu = lastMenu();
+			check("bedrock player shop: prev/next hidden, listing and toggle shown", psMenu.buttons().size() == 2);
+			psMenu.onPick().accept(0);
+			check("bedrock listing tap asks first", lastForm() instanceof dev.easyeconomy.forms.FormModel.Confirm
+					&& bal(d) == dBefore);
+			var ask = (dev.easyeconomy.forms.FormModel.Confirm) lastForm();
+			check("bedrock confirm names seller and price", ask.text().contains("itest_bc") && ask.text().contains("20"));
+			ask.onNo().run();
+			check("bedrock confirm No buys nothing", bal(d) == dBefore && countItem(d, Items.STONE) == 0
+					&& EasyEconomyMod.playerShop().all().size() == 1);
+			PlayerShopGui.open(d, EasyEconomyMod.playerShop(), EasyEconomyMod.economy());
+			lastMenu().onPick().accept(0);
+			((dev.easyeconomy.forms.FormModel.Confirm) lastForm()).onYes().run();
+			check("bedrock confirm Yes buys", bal(d) == dBefore - 20 && countItem(d, Items.STONE) == 4
+					&& EasyEconomyMod.playerShop().all().isEmpty());
+
+			// my listings: cancel goes through the confirm too
+			c.getInventory().clearContent();
+			c.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.STONE, 2));
+			as(c, "ps sell 5");
+			PlayerShopGui.open(c, EasyEconomyMod.playerShop(), EasyEconomyMod.economy());
+			int toggle = lastMenu().buttons().size() - 1;
+			lastMenu().onPick().accept(toggle);
+			check("bedrock my-listings title", lastMenu().title().startsWith("My Listings"));
+			lastMenu().onPick().accept(0);
+			var cancel = (dev.easyeconomy.forms.FormModel.Confirm) lastForm();
+			cancel.onYes().run();
+			check("bedrock cancel returns the item", EasyEconomyMod.playerShop().all().isEmpty()
+					&& countItem(c, Items.STONE) == 2);
+
+			// challenges: a plain list, a tap just refreshes
+			dev.easyeconomy.challenge.ChallengesGui.open(c, EasyEconomyMod.challenges(), eco);
+			var ch = lastMenu();
+			check("bedrock challenges title", ch.title().startsWith("Challenges"));
+			check("bedrock challenges are buttons", !ch.buttons().isEmpty() && ch.buttons().get(0).contains("\n"));
+			int n = sentForms.size();
+			ch.onPick().accept(0);
+			check("bedrock challenge tap refreshes the form", sentForms.size() == n + 1);
+
+			// a failed send falls back to the chest menu
+			dev.easyeconomy.forms.BedrockForms.setSender((id, model) -> false);
+			ShopGui.openRoot(c, shop, eco);
+			check("bedrock send failure falls back to the chest gui",
+					c.containerMenu instanceof net.minecraft.world.inventory.ChestMenu);
+			c.closeContainer();
+
+			// config switch off: chest menu even for bedrock
+			dev.easyeconomy.forms.BedrockForms.setSender((id, model) -> sentForms.add(model));
+			dev.easyeconomy.config.ConfigManager.get().bedrockForms = false;
+			int sent = sentForms.size();
+			ShopGui.openRoot(c, shop, eco);
+			check("bedrockForms=false keeps the chest gui",
+					c.containerMenu instanceof net.minecraft.world.inventory.ChestMenu && sentForms.size() == sent);
+			c.closeContainer();
+			dev.easyeconomy.config.ConfigManager.get().bedrockForms = true;
+
+			// a java player is never touched
+			sent = sentForms.size();
+			ShopGui.openRoot(a, shop, eco);
+			check("java player still gets the chest gui, no form",
+					a.containerMenu instanceof net.minecraft.world.inventory.ChestMenu && sentForms.size() == sent);
+			a.closeContainer();
+			EasyEconomyMod.LOGGER.info("SELFTEST bedrock forms ok");
+		} finally {
+			dev.easyeconomy.forms.BedrockForms.setSender(null);
+		}
 	}
 
 	// ---------- verify phase ----------

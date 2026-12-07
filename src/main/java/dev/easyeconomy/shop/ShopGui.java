@@ -278,6 +278,12 @@ public final class ShopGui extends MenuGui {
 			return;
 		}
 		int count = input == net.minecraft.world.inventory.ContainerInput.QUICK_MOVE ? 16 : 1;
+		buy(entry, count);
+	}
+
+	// Buys count of the entry and tells the player how it went. Returns true
+	// when the menu was reopened (a successful buy), false otherwise.
+	private boolean buy(ShopConfig.Entry entry, int count) {
 		ShopService.BuyResult result = shop.buy(player, player.level(), entry, count);
 		switch (result) {
 			case OK -> player.sendSystemMessage(Component.literal("Bought " + count + " x " + displayName(entry, shop.itemOf(entry)) + " for " + economy.format(entry.buyPrice * count)));
@@ -296,6 +302,65 @@ public final class ShopGui extends MenuGui {
 				|| result == ShopService.BuyResult.OK_PARTIAL_SAVE_UNVERIFIED) {
 			// reopen so both the limit counts and the title balance refresh
 			reopenSelf();
+			return true;
 		}
+		return false;
+	}
+
+	@Override
+	protected String formContent() {
+		return category == null
+				? super.formContent() + "\nTo sell, hold the item and use /sell."
+				: super.formContent() + "\nTap an item to pick how many to buy. To sell, hold the item and use /sell.";
+	}
+
+	@Override
+	protected boolean formVisible(int slot) {
+		// the root view's last slot is the balance readout, shown as text
+		return !(category == null && slot == container.getContainerSize() - 1);
+	}
+
+	// Bedrock has no shift-click or cursor, so a tapped item opens an amount
+	// picker. The same shop.buy path then does the checks and the charge.
+	@Override
+	protected void onFormPick(int slot) {
+		if (category == null || slot < 0 || slot >= category.items.size()
+				|| slot >= container.getContainerSize() - 1) {
+			super.onFormPick(slot);
+			return;
+		}
+		ShopConfig.Entry entry = category.items.get(slot);
+		if (entry.buyPrice <= 0) {
+			player.sendSystemMessage(Component.literal("Not for sale."));
+			reopenSelf();
+			return;
+		}
+		int max = 64;
+		int remaining = shop.limitRemaining(player.getUUID(), entry);
+		if (remaining >= 0) {
+			max = Math.min(max, remaining);
+		}
+		long affordable = economy.core().balance(player.getUUID()) / entry.buyPrice;
+		if (remaining == 0) {
+			player.sendSystemMessage(Component.literal("Buy limit reached for this item."));
+			reopenSelf();
+			return;
+		}
+		if (affordable < 1) {
+			player.sendSystemMessage(Component.literal("Not enough " + dev.easyeconomy.config.ConfigManager.get().currencyPlural + "."));
+			reopenSelf();
+			return;
+		}
+		max = (int) Math.min(max, affordable);
+		String name = displayName(entry, shop.itemOf(entry));
+		String info = "Buy: " + economy.format(entry.buyPrice) + " each."
+				+ (remaining >= 0 ? " Limit left: " + remaining + "." : "")
+				+ "\nBalance: " + economy.format(economy.core().balance(player.getUUID())) + ".";
+		dev.easyeconomy.forms.BedrockForms.show(player.getUUID(), new dev.easyeconomy.forms.FormModel.Amount(
+				name, info, 1, max, 1, amount -> {
+					if (!buy(entry, amount)) {
+						reopenSelf();
+					}
+				}, this::reopenSelf));
 	}
 }

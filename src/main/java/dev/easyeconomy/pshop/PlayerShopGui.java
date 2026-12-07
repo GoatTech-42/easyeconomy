@@ -141,4 +141,29 @@ public final class PlayerShopGui extends MenuGui {
 			case FAILED -> player.sendSystemMessage(Component.literal("Sale failed safely - nothing was charged."));
 		}
 	}
+
+	@Override
+	protected boolean formVisible(int slot) {
+		if (slot == PREV) {
+			return page > 0;
+		}
+		if (slot == NEXT) {
+			return (page + 1) * CONTENT < shown.size();
+		}
+		return true;
+	}
+
+	// a tap on a listing asks first: one tap must not spend coins or cancel
+	// a listing by accident
+	@Override
+	protected String formConfirm(int slot) {
+		int index = page * CONTENT + slot;
+		if (slot < 0 || slot >= CONTENT || index >= shown.size()) {
+			return null;
+		}
+		Listing listing = shown.get(index);
+		return mineOnly
+				? "Cancel your listing and take the item back?"
+				: "Buy from " + listing.sellerName + " for " + economy.format(listing.price) + "?";
+	}
 }
