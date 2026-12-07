@@ -59,6 +59,9 @@ public abstract class MenuGui {
 	}
 
 	public void open() {
+		if (openAsForm()) {
+			return;
+		}
 		MenuProvider provider = new SimpleMenuProvider((syncId, inv, p) -> {
 			menu = new ChestMenu(typeFor(rows), syncId, inv, container, rows) {
 				@Override
@@ -126,6 +129,85 @@ public abstract class MenuGui {
 	}
 
 	protected abstract Component title();
+
+	// ---- bedrock forms -------------------------------------------------
+	// Bedrock players (floodgate) get this menu as a native form instead of
+	// a chest: one button per filled slot, tapping runs the same onClick a
+	// plain left click does. Java players never reach any of this; open()
+	// returns to the chest path untouched when it returns false.
+
+	// Plain text of the last styled title, for the form's title bar.
+	private String plainTitle;
+
+	private boolean openAsForm() {
+		dev.easyeconomy.config.EeConfig config = dev.easyeconomy.config.ConfigManager.get();
+		if (!config.bedrockForms || !dev.easyeconomy.util.Bedrock.isBedrock(player.getUUID())) {
+			return false;
+		}
+		Component styled = title();
+		String formTitle = plainTitle != null ? plainTitle : styled.getString();
+		List<Integer> slots = new java.util.ArrayList<>();
+		List<String> labels = new java.util.ArrayList<>();
+		for (int slot = 0; slot < container.getContainerSize(); slot++) {
+			ItemStack stack = container.getItem(slot);
+			if (stack.isEmpty() || !formVisible(slot)) {
+				continue;
+			}
+			slots.add(slot);
+			labels.add(formLabel(stack));
+		}
+		return dev.easyeconomy.forms.BedrockForms.show(player.getUUID(), new dev.easyeconomy.forms.FormModel.Menu(
+				formTitle, formContent(), labels, index -> {
+					if (index >= 0 && index < slots.size()) {
+						onFormPick(slots.get(index));
+					}
+				}, null));
+	}
+
+	// Button text: the item name, then the first lore line under it.
+	private static String formLabel(ItemStack stack) {
+		Component name = stack.get(DataComponents.CUSTOM_NAME);
+		String label = name == null ? stack.getHoverName().getString() : name.getString();
+		ItemLore lore = stack.get(DataComponents.LORE);
+		if (lore != null) {
+			for (Component line : lore.lines()) {
+				String text = line.getString();
+				if (!text.isBlank()) {
+					return label + "\n" + text;
+				}
+			}
+		}
+		return label;
+	}
+
+	// Text above the buttons. Menus that have a balance say it here.
+	protected String formContent() {
+		return hasBalanceTitle()
+				? "Balance: " + dev.easyeconomy.EasyEconomyMod.economy().format(balanceForTitle())
+				: "";
+	}
+
+	// False hides a filled slot from the form (disabled nav buttons).
+	protected boolean formVisible(int slot) {
+		return true;
+	}
+
+	// A question to ask before this slot's action runs, or null for none.
+	protected String formConfirm(int slot) {
+		return null;
+	}
+
+	// What a tap does: confirm first when asked to, then a plain click.
+	protected void onFormPick(int slot) {
+		String question = formConfirm(slot);
+		if (question == null) {
+			onClick(slot, 0, ContainerInput.PICKUP);
+			return;
+		}
+		dev.easyeconomy.forms.BedrockForms.show(player.getUUID(), new dev.easyeconomy.forms.FormModel.Confirm(
+				"Confirm", question, "Yes", "No",
+				() -> onClick(slot, 0, ContainerInput.PICKUP), this::reopenSelf));
+	}
 
 	// Builds base + " " + tail (tail is "· " + the compact balance) within
 	// the title's pixel budget (TitleFit), cutting an over-long base (custom
@@ -197,6 +279,7 @@ public abstract class MenuGui {
 	// players through Geyser, whose client can't use Java fonts) the title
 	// stays plain gold text and the vanilla menu look is untouched.
 	protected Component styledTitle(String text) {
+		plainTitle = text;
 		if (themed()) {
 			String frame = "\uE020" + (char) ('\uE010' + rows) + "\uE021";
 			return Component.literal(frame)
