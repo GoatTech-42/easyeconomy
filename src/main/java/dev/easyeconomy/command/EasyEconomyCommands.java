@@ -1,5 +1,6 @@
 package dev.easyeconomy.command;
 
+import net.minecraft.server.permissions.Permissions;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
@@ -42,7 +43,7 @@ public final class EasyEconomyCommands {
 						.then(Commands.argument("amount", LongArgumentType.longArg(1))
 								.executes(ctx -> pay(ctx, eco)))));
 		dispatcher.register(Commands.literal("eco")
-				.requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+				.requires(Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
 				.then(Commands.literal("give")
 						.then(Commands.argument("player", EntityArgument.player())
 								.then(Commands.argument("amount", LongArgumentType.longArg(1))
@@ -79,19 +80,19 @@ public final class EasyEconomyCommands {
 		dispatcher.register(Commands.literal("easyeconomy")
 				.executes(ctx -> info(ctx.getSource(), eco))
 				.then(Commands.literal("reload")
-						.requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+						.requires(Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
 						.executes(ctx -> reload(ctx.getSource(), eco)))
 				.then(Commands.literal("config")
-						.requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+						.requires(Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
 						.executes(ctx -> configGui(ctx.getSource())))
 				.then(Commands.literal("settings")
-						.requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+						.requires(Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
 						.executes(ctx -> configGui(ctx.getSource()))));
 	}
 
 	private static ArgumentBuilder<CommandSourceStack, ?> balanceOtherChild(EconomyService eco) {
 		return Commands.argument("player", EntityArgument.player())
-				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+				.requires(Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)))
 				.executes(ctx -> showBalance(ctx.getSource(), EntityArgument.getPlayer(ctx, "player"), eco));
 	}
 
