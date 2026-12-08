@@ -42,6 +42,7 @@ public final class ShopAdminGui extends MenuGui {
 	private static final int ROOT_ADD_CATEGORY = 48;
 	// category view bottom row
 	private static final int CAT_BACK = 45;
+	private static final int CAT_ADD_INV = 46;
 	private static final int CAT_ADD_HELD = 47;
 	private static final int CAT_ADD_TYPED = 48;
 	private static final int CAT_RENAME = 49;
@@ -55,9 +56,17 @@ public final class ShopAdminGui extends MenuGui {
 	private static final int ENTRY_LIMIT_WINDOW = 15;
 	private static final int ENTRY_REMOVE = 16;
 	private static final int ENTRY_BACK = 30;
+	// bulk add view (4 rows): every inventory item, same settings each
+	private static final int BULK_INFO = 4;
+	private static final int BULK_BUY = 10;
+	private static final int BULK_SELL = 12;
+	private static final int BULK_LIMIT_COUNT = 14;
+	private static final int BULK_LIMIT_WINDOW = 15;
+	private static final int BULK_CONFIRM = 16;
+	private static final int BULK_BACK = 30;
 
 	private enum View {
-		ROOT, CATEGORY, ENTRY
+		ROOT, CATEGORY, ENTRY, BULK
 	}
 
 	// Chat prompts waiting for a typed value, keyed by the admin's uuid.
@@ -76,12 +85,20 @@ public final class ShopAdminGui extends MenuGui {
 	private static final Map<UUID, Armed> ARMED = new ConcurrentHashMap<>();
 	private static final long ARM_FUSE_MILLIS = 10_000;
 
+	// In-progress bulk adds, keyed by the admin's uuid: the four settings
+	// dialed in the bulk view, stamped on every added item at confirm.
+	// Nothing here touches the shop until the confirm click.
+	private record BulkDraft(int catIndex, long buy, long sell, long limitCount, long limitSeconds) {
+	}
+
+	private static final Map<UUID, BulkDraft> BULK_DRAFTS = new ConcurrentHashMap<>();
+
 	private final View view;
 	private final int catIndex;
 	private final int entryIndex;
 
 	private ShopAdminGui(ServerPlayer player, View view, int catIndex, int entryIndex) {
-		super(player, view == View.ENTRY ? 4 : 6);
+		super(player, view == View.ENTRY || view == View.BULK ? 4 : 6);
 		this.view = view;
 		this.catIndex = catIndex;
 		this.entryIndex = entryIndex;
@@ -104,6 +121,10 @@ public final class ShopAdminGui extends MenuGui {
 		new ShopAdminGui(player, View.ENTRY, catIndex, entryIndex).open();
 	}
 
+	private static void openBulk(ServerPlayer player, int catIndex) {
+		new ShopAdminGui(player, View.BULK, catIndex, -1).open();
+	}
+
 	private static ShopService shop() {
 		return EasyEconomyMod.shop();
 	}
@@ -117,6 +138,7 @@ public final class ShopAdminGui extends MenuGui {
 				yield cat == null ? "Shop Config" : fitTitle("Shop: " + cat.name, "");
 			}
 			case ENTRY -> "Shop Item";
+			case BULK -> "Bulk Add";
 		};
 		return styledTitle(base);
 	}
@@ -165,6 +187,10 @@ public final class ShopAdminGui extends MenuGui {
 					set(i, display(shop().itemOf(e), entryName(e), entryLore(e)));
 				}
 				set(CAT_BACK, display(Items.ARROW, "back", "Back to Categories", List.of()));
+				set(CAT_ADD_INV, display(Items.CHEST, "listings_all", "Add Whole Inventory",
+						List.of("Adds every item in your inventory,",
+								"each with the same settings.",
+								"Items already here and coins are skipped.")));
 				set(CAT_ADD_HELD, display(Items.ARROW, "plus", "Add Held Item",
 						List.of("Adds the item in your main hand.",
 								"Prices start at 0 (off); dial them inside.")));
@@ -212,6 +238,48 @@ public final class ShopAdminGui extends MenuGui {
 								? "Click again within 10 seconds to remove " + e.item + "."
 								: "Click twice to remove this item from the shop.")));
 				set(ENTRY_BACK, display(Items.ARROW, "back", "Back to Category", List.of()));
+			}
+			case BULK -> {
+				ShopConfig.Category cat = categoryAt(config, catIndex);
+				BulkDraft draft = BULK_DRAFTS.get(player.getUUID());
+				if (cat == null || draft == null) {
+					set(BULK_BACK, display(Items.ARROW, "back", "Back (category gone)", List.of()));
+					return;
+				}
+				BulkScan scan = bulkScan(cat);
+				int room = Math.max(ShopRules.MAX_ENTRIES - cat.items.size(), 0);
+				int adding = Math.min(scan.ids().size(), room);
+				set(BULK_INFO, display(Items.HOPPER, scan.ids().size() + " new items in your inventory", List.of(
+						scan.alreadyThere() > 0
+								? scan.alreadyThere() + " already in \"" + cat.name + "\", kept as they are."
+								: "Nothing already in \"" + cat.name + "\".",
+						scan.coinsSkipped() > 0
+								? scan.coinsSkipped() + " coin stacks skipped (currency)."
+								: "Coins are skipped.",
+						adding < scan.ids().size()
+								? "Only room for " + adding + " more here."
+								: "Every new item gets the settings below.")));
+				set(BULK_BUY, display(Items.IRON_NUGGET, "hash", "Buy price: " + draft.buy(), List.of(
+						"What a player pays the server for one.",
+						"0 means not for sale.", "Click to dial a new value.")));
+				set(BULK_SELL, display(Items.IRON_NUGGET, "hash", "Sell price: " + draft.sell(), List.of(
+						"What the server pays a player for one.",
+						"0 means the server does not buy it.", "Click to dial a new value.")));
+				set(BULK_LIMIT_COUNT, display(Items.GOLD_INGOT, "denoms",
+						"Buy limit: " + (draft.limitCount() > 0 ? draft.limitCount() : "none"), List.of(
+						"At most this many buys per player per window.",
+						"Takes effect once the window is set too.",
+						"Click to dial a new value.")));
+				set(BULK_LIMIT_WINDOW, display(Items.GOLD_INGOT, "denoms",
+						"Limit window: " + (draft.limitSeconds() > 0 ? draft.limitSeconds() + "s" : "none"), List.of(
+						"The window the buy limit counts in, in seconds.",
+						"86400 is a day. Click to dial a new value.")));
+				set(BULK_CONFIRM, display(Items.DYE.lime(), "confirm",
+						adding > 0 ? "Add " + adding + " items" : "Nothing to add", List.of(
+						adding > 0
+								? "Every new item gets these settings."
+								: "Your inventory has no new items for this category.")));
+				set(BULK_BACK, display(Items.ARROW, "back", "Back to Category", List.of("Nothing is added yet.")));
 			}
 		}
 	}
@@ -285,6 +353,11 @@ public final class ShopAdminGui extends MenuGui {
 				ShopConfig.Category cat = categoryAt(config, catIndex);
 				if (slot == CAT_BACK || cat == null) {
 					openRoot(player);
+					return;
+				}
+				if (slot == CAT_ADD_INV) {
+					BULK_DRAFTS.put(player.getUUID(), new BulkDraft(catIndex, 0, 0, 0, 0));
+					openBulk(player, catIndex);
 					return;
 				}
 				if (slot == CAT_ADD_HELD) {
@@ -366,7 +439,158 @@ public final class ShopAdminGui extends MenuGui {
 					}
 				}
 			}
+			case BULK -> {
+				ShopConfig.Category cat = categoryAt(config, catIndex);
+				BulkDraft draft = BULK_DRAFTS.get(player.getUUID());
+				if (slot == BULK_BACK) {
+					BULK_DRAFTS.remove(player.getUUID());
+					openCategory(player, catIndex);
+					return;
+				}
+				if (cat == null || draft == null) {
+					openRoot(player);
+					return;
+				}
+				if (slot == BULK_BUY || slot == BULK_SELL
+						|| slot == BULK_LIMIT_COUNT || slot == BULK_LIMIT_WINDOW) {
+					String kind = switch (slot) {
+						case BULK_BUY -> "buyPrice";
+						case BULK_SELL -> "sellPrice";
+						case BULK_LIMIT_COUNT -> "limitCount";
+						default -> "limitSeconds";
+					};
+					String label = switch (kind) {
+						case "buyPrice" -> "Buy price";
+						case "sellPrice" -> "Sell price";
+						case "limitCount" -> "Buy limit";
+						default -> "Limit window (seconds)";
+					};
+					NumberEditorGui.open(player, label + " (bulk add)", draftNumber(draft, kind),
+							ShopRules.minFor(kind), ShopRules.maxFor(kind),
+							"Staged: the shop changes on the bulk add's confirm.",
+							value -> {
+								updateDraft(player.getUUID(), kind, value);
+								return true;
+							},
+							() -> openBulk(player, catIndex));
+					return;
+				}
+				if (slot == BULK_CONFIRM) {
+					confirmBulk(player, catIndex, draft);
+				}
+			}
 		}
+	}
+
+	private static long draftNumber(BulkDraft draft, String kind) {
+		return switch (kind) {
+			case "buyPrice" -> draft.buy();
+			case "sellPrice" -> draft.sell();
+			case "limitCount" -> draft.limitCount();
+			default -> draft.limitSeconds();
+		};
+	}
+
+	private static void updateDraft(UUID admin, String kind, long value) {
+		BULK_DRAFTS.computeIfPresent(admin, (id, d) -> switch (kind) {
+			case "buyPrice" -> new BulkDraft(d.catIndex(), value, d.sell(), d.limitCount(), d.limitSeconds());
+			case "sellPrice" -> new BulkDraft(d.catIndex(), d.buy(), value, d.limitCount(), d.limitSeconds());
+			case "limitCount" -> new BulkDraft(d.catIndex(), d.buy(), d.sell(), value, d.limitSeconds());
+			default -> new BulkDraft(d.catIndex(), d.buy(), d.sell(), d.limitCount(), value);
+		});
+	}
+
+	// What a bulk add would take from the admin's inventory right now:
+	// every stack's item once, in inventory order, minus the shop's
+	// currency (coins are money, not stock) and the items the category
+	// already sells (their prices stay as they are). alreadyThere and
+	// coinsSkipped count distinct items and stacks only for the report.
+	private record BulkScan(List<String> ids, int alreadyThere, int coinsSkipped) {
+	}
+
+	private BulkScan bulkScan(ShopConfig.Category cat) {
+		java.util.Set<String> existing = new java.util.HashSet<>();
+		for (ShopConfig.Entry e : cat.items) {
+			existing.add(e.item);
+		}
+		List<String> ids = new ArrayList<>();
+		java.util.Set<String> seen = new java.util.HashSet<>();
+		int alreadyThere = 0;
+		int coins = 0;
+		var inv = player.getInventory();
+		for (int i = 0; i < inv.getContainerSize(); i++) {
+			ItemStack stack = inv.getItem(i);
+			if (stack.isEmpty()) {
+				continue;
+			}
+			if (CurrencyItems.denominationOf(stack) > 0) {
+				coins++;
+				continue;
+			}
+			Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+			if (id == null) {
+				continue;
+			}
+			String key = id.toString();
+			if (existing.contains(key)) {
+				if (seen.add(key)) {
+					alreadyThere++;
+				}
+				continue;
+			}
+			if (seen.add(key)) {
+				ids.add(key);
+			}
+		}
+		return new BulkScan(ids, alreadyThere, coins);
+	}
+
+	// The bulk add's confirm: one copy-validate-save-reload for the whole
+	// inventory, the dialed settings stamped on every new entry. Capped by
+	// the room left in the category; anything over the cap is reported,
+	// never silently dropped into an over-long list ShopRules would refuse.
+	private void confirmBulk(ServerPlayer admin, int catIndex, BulkDraft draft) {
+		ShopConfig candidate = shop().config().copy();
+		ShopConfig.Category target = categoryAt(candidate, catIndex);
+		if (target == null) {
+			admin.sendSystemMessage(Component.literal("That category is gone; open the shop config again."));
+			BULK_DRAFTS.remove(admin.getUUID());
+			openRoot(admin);
+			return;
+		}
+		BulkScan scan = bulkScan(target);
+		int room = Math.max(ShopRules.MAX_ENTRIES - target.items.size(), 0);
+		int adding = Math.min(scan.ids().size(), room);
+		if (adding <= 0) {
+			admin.sendSystemMessage(Component.literal(room <= 0
+					? "\"" + target.name + "\" is full (" + ShopRules.MAX_ENTRIES + " items)."
+					: "Nothing to add: your inventory has no new items for \"" + target.name + "\"."));
+			return;
+		}
+		for (int i = 0; i < adding; i++) {
+			ShopConfig.Entry e = new ShopConfig.Entry();
+			e.item = scan.ids().get(i);
+			ShopRules.setNumber(e, "buyPrice", draft.buy());
+			ShopRules.setNumber(e, "sellPrice", draft.sell());
+			ShopRules.setNumber(e, "limitCount", draft.limitCount());
+			ShopRules.setNumber(e, "limitSeconds", draft.limitSeconds());
+			target.items.add(e);
+		}
+		List<String> notes = new ArrayList<>();
+		if (scan.alreadyThere() > 0) {
+			notes.add(scan.alreadyThere() + " already there");
+		}
+		if (scan.coinsSkipped() > 0) {
+			notes.add(scan.coinsSkipped() + " coin stacks skipped");
+		}
+		if (adding < scan.ids().size()) {
+			notes.add((scan.ids().size() - adding) + " skipped, category full");
+		}
+		String summary = adding + " items added to \"" + target.name + "\""
+				+ (notes.isEmpty() ? "" : " (" + String.join(", ", notes) + ")");
+		BULK_DRAFTS.remove(admin.getUUID());
+		apply(admin, candidate, summary);
+		openCategory(admin, catIndex);
 	}
 
 	// A dialed number onto one entry, through the standard
@@ -542,6 +766,7 @@ public final class ShopAdminGui extends MenuGui {
 	public static void handleDisconnect(ServerPlayer player) {
 		PENDING.remove(player.getUUID());
 		ARMED.remove(player.getUUID());
+		BULK_DRAFTS.remove(player.getUUID());
 	}
 
 	// ---- applying ----

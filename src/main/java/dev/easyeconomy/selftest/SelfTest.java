@@ -1505,6 +1505,92 @@ public final class SelfTest {
 			dev.easyeconomy.admin.ShopAdminGui.openRoot(opPlayer);
 			check("deopped shop gui open refused", opPlayer.containerMenu == before);
 		});
+		stages.put(120, () -> {
+			// bulk add: a whole inventory into one category, same settings each
+			try {
+				EasyEconomyMod.shop().save(defaultShop());
+				EasyEconomyMod.reloadShop();
+				server.getPlayerList().op(new net.minecraft.server.players.NameAndId(opPlayer.getGameProfile()));
+				java.nio.file.Path shopFile = EasyEconomyMod.shop().file();
+				for (int i = 0; i < opPlayer.getInventory().getContainerSize(); i++) {
+					opPlayer.getInventory().setItem(i, ItemStack.EMPTY);
+				}
+				opPlayer.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 3));
+				opPlayer.getInventory().setItem(1, new ItemStack(Items.EMERALD, 64));
+				opPlayer.getInventory().setItem(2, new ItemStack(Items.EMERALD, 12));
+				opPlayer.getInventory().setItem(3, new ItemStack(Items.REDSTONE, 10));
+				opPlayer.getInventory().setItem(4, CurrencyItems.coin(5, 3));
+				dev.easyeconomy.admin.ShopAdminGui.openRoot(opPlayer);
+				click(opPlayer, 0, ContainerInput.PICKUP); // open Valuables
+				check("bulk add button shows", slotName(opPlayer, 46).equals("Add Whole Inventory"));
+				click(opPlayer, 46, ContainerInput.PICKUP);
+				check("bulk view counts new items", slotName(opPlayer, 4).equals("2 new items in your inventory"));
+				// buy price 50
+				click(opPlayer, 10, ContainerInput.PICKUP);
+				check("bulk number editor opens", slotName(opPlayer, 13).equals("Buy price (bulk add): 0"));
+				for (int i = 0; i < 5; i++) {
+					click(opPlayer, 15, ContainerInput.PICKUP); // +10
+				}
+				click(opPlayer, 32, ContainerInput.PICKUP); // confirm
+				check("bulk buy staged", slotName(opPlayer, 10).equals("Buy price: 50"));
+				// sell price 5
+				click(opPlayer, 12, ContainerInput.PICKUP);
+				for (int i = 0; i < 5; i++) {
+					click(opPlayer, 14, ContainerInput.PICKUP); // +1
+				}
+				click(opPlayer, 32, ContainerInput.PICKUP);
+				check("bulk sell staged", slotName(opPlayer, 12).equals("Sell price: 5"));
+				// limit 2 per 60s
+				click(opPlayer, 14, ContainerInput.PICKUP);
+				click(opPlayer, 14, ContainerInput.PICKUP);
+				click(opPlayer, 14, ContainerInput.PICKUP);
+				click(opPlayer, 32, ContainerInput.PICKUP);
+				click(opPlayer, 15, ContainerInput.PICKUP);
+				for (int i = 0; i < 6; i++) {
+					click(opPlayer, 15, ContainerInput.PICKUP); // +10
+				}
+				click(opPlayer, 32, ContainerInput.PICKUP);
+				check("bulk limit staged", slotName(opPlayer, 14).equals("Buy limit: 2"));
+				check("bulk window staged", slotName(opPlayer, 15).equals("Limit window: 60s"));
+				check("staged only: the shop is unchanged",
+						EasyEconomyMod.shop().config().categories.get(0).items.size() == 2);
+				click(opPlayer, 16, ContainerInput.PICKUP); // confirm the bulk add
+				check("bulk add lands back in the category", slotName(opPlayer, 45).equals("Back to Categories"));
+				var bulkItems = EasyEconomyMod.shop().config().categories.get(0).items;
+				check("two entries bulk added", bulkItems.size() == 4);
+				check("existing entry untouched",
+						bulkItems.get(0).item.equals("minecraft:diamond") && bulkItems.get(0).buyPrice == 100);
+				var emerald = bulkItems.get(2);
+				check("emerald added with the bulk settings", emerald.item.equals("minecraft:emerald")
+						&& emerald.buyPrice == 50 && emerald.sellPrice == 5
+						&& emerald.buyLimit != null && emerald.buyLimit.count == 2 && emerald.buyLimit.seconds == 60);
+				check("redstone added with the bulk settings", bulkItems.get(3).item.equals("minecraft:redstone")
+						&& bulkItems.get(3).buyPrice == 50 && bulkItems.get(3).sellPrice == 5);
+				String coinId = net.minecraft.core.registries.BuiltInRegistries.ITEM
+						.getKey(CurrencyItems.baseItem()).toString();
+				check("coins never became an entry", bulkItems.stream().noneMatch(en -> en.item.equals(coinId)));
+				check("bulk add written to the file", Files.readString(shopFile).contains("minecraft:emerald"));
+				check("bulk add moves no inventory", countItem(opPlayer, Items.EMERALD) == 76
+						&& countItem(opPlayer, Items.DIAMOND) == 3);
+				// second pass: everything new is already there, nothing to add
+				click(opPlayer, 46, ContainerInput.PICKUP);
+				check("nothing new the second time", slotName(opPlayer, 4).equals("0 new items in your inventory"));
+				click(opPlayer, 16, ContainerInput.PICKUP);
+				check("empty bulk add changes nothing",
+						EasyEconomyMod.shop().config().categories.get(0).items.size() == 4);
+				click(opPlayer, 30, ContainerInput.PICKUP); // back to the category
+				check("bulk back returns to the category", slotName(opPlayer, 45).equals("Back to Categories"));
+				// restore the pristine shop for the later stages
+				EasyEconomyMod.shop().save(defaultShop());
+				EasyEconomyMod.reloadShop();
+				for (int i = 0; i < opPlayer.getInventory().getContainerSize(); i++) {
+					opPlayer.getInventory().setItem(i, ItemStack.EMPTY);
+				}
+				opPlayer.closeContainer();
+			} catch (Exception e) {
+				throw new IllegalStateException("bulk add stage failed", e);
+			}
+		});
 		stages.put(109, () -> {
 			// /shop always uses the full 6-row chest, in the root and in a
 			// category view (players asked for the bigger gui)
