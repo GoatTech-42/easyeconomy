@@ -69,7 +69,7 @@ public final class ShopService {
 	// the default file ships with, and the file stays hand-editable after.
 	public synchronized void save(ShopConfig candidate) throws java.io.IOException {
 		Files.createDirectories(file.getParent());
-		ConfigManager.writeAtomic(file, GSON.toJson(candidate));
+		ConfigManager.writeAtomic(file, GSON.toJson(ShopGroups.collapse(candidate)));
 	}
 
 	public Item itemOf(ShopConfig.Entry entry) {
@@ -103,6 +103,13 @@ public final class ShopService {
 			} else {
 				Files.writeString(file, DEFAULT_SHOP, StandardCharsets.UTF_8);
 				config = parse(new JsonReader(new java.io.StringReader(DEFAULT_SHOP)));
+			}
+			if (config.groups == null) {
+				config.groups = new java.util.LinkedHashMap<>();
+			}
+			int badGroups = ShopGroups.expand(config);
+			if (badGroups > 0) {
+				EasyEconomyMod.LOGGER.warn("dropped {} shop entries naming a missing or empty group", badGroups);
 			}
 			// validate entries once at load; bad items are dropped with a log
 			int removed = 0;
@@ -361,6 +368,10 @@ public final class ShopService {
 		  // a price of 0 (or left out) disables that direction.
 		  // buyLimit: at most <count> buys per player per <seconds> window.
 		  // limits survive server restarts. leave it out for no limit.
+		  // groups: list items under "groups", then put
+		  // {"group": "name", "buyPrice": 5} in a category instead of an item.
+		  // it works like one entry per item in the group, with the same prices.
+		  // example: "groups": {"diamond gear": ["minecraft:diamond_sword"]}
 		  "categories": [
 		    {
 		      "name": "Valuables",

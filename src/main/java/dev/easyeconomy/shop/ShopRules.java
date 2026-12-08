@@ -35,6 +35,23 @@ public final class ShopRules {
 		if (c.categories.size() > MAX_CATEGORIES) {
 			return "at most " + MAX_CATEGORIES + " categories";
 		}
+		if (c.groups != null) {
+			for (java.util.Map.Entry<String, java.util.List<String>> g : c.groups.entrySet()) {
+				String gn = checkName(g.getKey());
+				if (gn != null) {
+					return "group name: " + gn;
+				}
+				if (g.getValue() == null) {
+					return "group \"" + g.getKey() + "\" has no item list";
+				}
+				for (String gid : g.getValue()) {
+					String bad = checkItem(gid, itemExists);
+					if (bad != null) {
+						return "group \"" + g.getKey() + "\": " + bad;
+					}
+				}
+			}
+		}
 		java.util.Set<String> names = new java.util.HashSet<>();
 		for (ShopConfig.Category cat : c.categories) {
 			if (cat == null) {
@@ -77,20 +94,20 @@ public final class ShopRules {
 			return item;
 		}
 		if (e.buyPrice < 0 || e.buyPrice > MAX_PRICE) {
-			return e.item + " buy price must be between 0 and " + MAX_PRICE;
+			return dev.easyeconomy.util.ItemNames.pretty(e.item) + " buy price must be between 0 and " + MAX_PRICE;
 		}
 		if (e.sellPrice < 0 || e.sellPrice > MAX_PRICE) {
-			return e.item + " sell price must be between 0 and " + MAX_PRICE;
+			return dev.easyeconomy.util.ItemNames.pretty(e.item) + " sell price must be between 0 and " + MAX_PRICE;
 		}
 		if (e.buyLimit != null) {
 			// a half-set limit is not corrupt: ShopService treats count<=0 or
 			// seconds<=0 as no limit, same as a hand-edited json. only
 			// out-of-range values are refused
 			if (e.buyLimit.count < 0 || e.buyLimit.count > MAX_LIMIT_COUNT) {
-				return e.item + " buy limit count must be between 1 and " + MAX_LIMIT_COUNT;
+				return dev.easyeconomy.util.ItemNames.pretty(e.item) + " buy limit count must be between 1 and " + MAX_LIMIT_COUNT;
 			}
 			if (e.buyLimit.seconds < 0 || e.buyLimit.seconds > MAX_LIMIT_SECONDS) {
-				return e.item + " buy limit window must be between 1 and " + MAX_LIMIT_SECONDS + " seconds";
+				return dev.easyeconomy.util.ItemNames.pretty(e.item) + " buy limit window must be between 1 and " + MAX_LIMIT_SECONDS + " seconds";
 			}
 		}
 		return null;

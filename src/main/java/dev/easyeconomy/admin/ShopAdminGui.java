@@ -235,7 +235,7 @@ public final class ShopAdminGui extends MenuGui {
 								"86400 is a day. Click to dial a new value.")));
 				set(ENTRY_REMOVE, display(Items.ARROW, "minus", "Remove Item",
 						List.of(isArmed("entry:" + catIndex + ":" + entryIndex)
-								? "Click again within 10 seconds to remove " + e.item + "."
+								? "Click again within 10 seconds to remove " + dev.easyeconomy.util.ItemNames.pretty(e.item) + "."
 								: "Click twice to remove this item from the shop.")));
 				set(ENTRY_BACK, display(Items.ARROW, "back", "Back to Category", List.of()));
 			}
@@ -285,7 +285,7 @@ public final class ShopAdminGui extends MenuGui {
 	}
 
 	private static String entryName(ShopConfig.Entry e) {
-		return e.item.contains(":") ? e.item.substring(e.item.indexOf(':') + 1) : e.item;
+		return dev.easyeconomy.util.ItemNames.pretty(e.item);
 	}
 
 	private static List<String> entryLore(ShopConfig.Entry e) {
