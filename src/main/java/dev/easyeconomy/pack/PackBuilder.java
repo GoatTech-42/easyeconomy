@@ -85,7 +85,10 @@ public final class PackBuilder {
 		// shows through the gui skin's transparent slot cutouts and restyles
 		// plain chests to match while the pack is on
 		files.add("assets/minecraft/textures/gui/container/generic_54.png");
-		String[] guiIcons = {"back", "nav_prev", "nav_next", "listings_all", "listings_mine", "balance"};
+		// every menu icon the bedrock mapping knows, so a new button can
+		// never be left out of the java pack (v1.3.1 shipped without the
+		// sell/plus/minus/confirm models and players saw missing textures)
+		java.util.List<String> guiIcons = BedrockMapping.GUI_ICONS.stream().map(BedrockMapping.GuiIcon::model).toList();
 		for (int rows = 1; rows <= 6; rows++) {
 			files.add("assets/easyeconomy/textures/font/gui_bg_" + rows + ".png");
 		}

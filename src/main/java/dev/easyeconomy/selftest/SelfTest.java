@@ -1157,6 +1157,21 @@ public final class SelfTest {
 			as(a, "deposit");
 			check("test coin re-deposited", a.getMainHandItem().isEmpty());
 		});
+		stages.put(111, () -> {
+			// the java pack carries a model, item definition and texture for
+			// every menu icon (v1.3.1 was missing the player-shop ones)
+			try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(
+					EasyEconomyMod.economy().dataDir().resolve("easyeconomy-pack.zip").toFile())) {
+				for (var icon : dev.easyeconomy.pack.BedrockMapping.GUI_ICONS) {
+					for (String f : new String[] {"items/gui/" + icon.model() + ".json",
+							"models/item/gui/" + icon.model() + ".json", "textures/item/gui/" + icon.model() + ".png"}) {
+						check("pack has " + f, z.getEntry("assets/easyeconomy/" + f) != null);
+					}
+				}
+			} catch (Exception e) {
+				check("pack readable " + e, false);
+			}
+		});
 		stages.put(109, () -> {
 			// /shop always uses the full 6-row chest, in the root and in a
 			// category view (players asked for the bigger gui)
