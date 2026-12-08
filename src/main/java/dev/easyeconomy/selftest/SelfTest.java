@@ -1564,6 +1564,125 @@ public final class SelfTest {
 			dev.easyeconomy.admin.ShopAdminGui.openRoot(opPlayer);
 			check("deopped shop gui open refused", opPlayer.containerMenu == before);
 		});
+		stages.put(121, () -> {
+			// in-game group authoring through the real command dispatcher: create
+			// from the inventory, add and remove by held item, in-use delete is
+			// refused, force delete removes the group and its entries, non-ops
+			// are refused. checked against the live shop and the saved file.
+			try {
+				EasyEconomyMod.shop().save(defaultShop());
+				EasyEconomyMod.reloadShop();
+				server.getPlayerList().op(new net.minecraft.server.players.NameAndId(opPlayer.getGameProfile()));
+				java.nio.file.Path shopFile = EasyEconomyMod.shop().file();
+				for (int i = 0; i < opPlayer.getInventory().getContainerSize(); i++) {
+					opPlayer.getInventory().setItem(i, ItemStack.EMPTY);
+				}
+				opPlayer.getInventory().setItem(0, new ItemStack(Items.IRON_SWORD));
+				opPlayer.getInventory().setItem(1, new ItemStack(Items.IRON_PICKAXE));
+				opPlayer.getInventory().setItem(2, new ItemStack(Items.IRON_SWORD));
+				as(opPlayer, "easyeconomy group create iron gear");
+				var groups = EasyEconomyMod.shop().config().groups;
+				check("group created from the inventory, distinct items",
+						groups.containsKey("iron gear") && groups.get("iron gear").equals(java.util.List.of("minecraft:iron_sword", "minecraft:iron_pickaxe")));
+				check("group file saved", Files.readString(shopFile).contains("iron gear"));
+				as(opPlayer, "easyeconomy group create iron gear");
+				check("duplicate group name refused", EasyEconomyMod.shop().config().groups.get("iron gear").size() == 2);
+				opPlayer.getInventory().setItem(opPlayer.getInventory().getSelectedSlot(), new ItemStack(Items.IRON_AXE));
+				as(opPlayer, "easyeconomy group add iron gear");
+				check("held item added", EasyEconomyMod.shop().config().groups.get("iron gear").contains("minecraft:iron_axe"));
+				as(opPlayer, "easyeconomy group add iron gear");
+				check("adding twice changes nothing", EasyEconomyMod.shop().config().groups.get("iron gear").size() == 3);
+				as(opPlayer, "easyeconomy group add nosuch");
+				check("unknown group refused", !EasyEconomyMod.shop().config().groups.containsKey("nosuch"));
+				// use the group in the shop: one entry, three slots after expansion
+				var raw = dev.easyeconomy.shop.ShopGroups.collapse(EasyEconomyMod.shop().config());
+				var ge = new dev.easyeconomy.shop.ShopConfig.Entry();
+				ge.group = "iron gear";
+				ge.buyPrice = 9;
+				raw.categories.get(0).items.clear();
+				raw.categories.get(0).items.add(ge);
+				EasyEconomyMod.shop().save(raw);
+				EasyEconomyMod.reloadShop();
+				check("group entry expands to three items", EasyEconomyMod.shop().config().categories.get(0).items.size() == 3);
+				as(opPlayer, "easyeconomy group remove iron gear");
+				var items = EasyEconomyMod.shop().config().categories.get(0).items;
+				check("removing the held item drops it from the shop too", items.size() == 2
+						&& items.stream().noneMatch(e -> e.item.equals("minecraft:iron_axe")));
+				as(opPlayer, "easyeconomy group delete iron gear");
+				check("in-use group delete refused", EasyEconomyMod.shop().config().groups.containsKey("iron gear")
+						&& EasyEconomyMod.shop().config().categories.get(0).items.size() == 2);
+				as(opPlayer, "easyeconomy group forcedelete iron gear");
+				check("force delete removes group and entries", !EasyEconomyMod.shop().config().groups.containsKey("iron gear")
+						&& EasyEconomyMod.shop().config().categories.get(0).items.isEmpty());
+				check("force delete saved", !Files.readString(shopFile).contains("iron gear"));
+				as(opPlayer, "easyeconomy group create unused");
+				as(opPlayer, "easyeconomy group delete unused");
+				check("unused group deletes without force", !EasyEconomyMod.shop().config().groups.containsKey("unused"));
+				server.getPlayerList().deop(new net.minecraft.server.players.NameAndId(opPlayer.getGameProfile()));
+				as(opPlayer, "easyeconomy group create sneaky");
+				check("non-op group command refused", !EasyEconomyMod.shop().config().groups.containsKey("sneaky"));
+				EasyEconomyMod.shop().save(defaultShop());
+				EasyEconomyMod.reloadShop();
+				opPlayer.getInventory().setItem(0, ItemStack.EMPTY);
+				opPlayer.getInventory().setItem(1, ItemStack.EMPTY);
+				opPlayer.getInventory().setItem(2, ItemStack.EMPTY);
+				opPlayer.getInventory().setItem(opPlayer.getInventory().getSelectedSlot(), ItemStack.EMPTY);
+			} catch (Exception e) {
+				throw new IllegalStateException("group command stage failed", e);
+			}
+		});
+		stages.put(122, () -> {
+			// the shop config gui's Add Item Group button: pick a group by name in
+			// chat, dial a price on the bulk screen, confirm; the group lands as
+			// one entry in the file and one slot per item live
+			try {
+				EasyEconomyMod.shop().save(defaultShop());
+				EasyEconomyMod.reloadShop();
+				server.getPlayerList().op(new net.minecraft.server.players.NameAndId(opPlayer.getGameProfile()));
+				java.nio.file.Path shopFile = EasyEconomyMod.shop().file();
+				for (int i = 0; i < opPlayer.getInventory().getContainerSize(); i++) {
+					opPlayer.getInventory().setItem(i, ItemStack.EMPTY);
+				}
+				opPlayer.getInventory().setItem(0, new ItemStack(Items.IRON_SWORD));
+				opPlayer.getInventory().setItem(1, new ItemStack(Items.IRON_PICKAXE));
+				as(opPlayer, "easyeconomy group create iron gear");
+				dev.easyeconomy.admin.ShopAdminGui.openRoot(opPlayer);
+				click(opPlayer, 0, ContainerInput.PICKUP); // open Valuables
+				check("add group button shows", slotName(opPlayer, 52).equals("Add Item Group"));
+				click(opPlayer, 52, ContainerInput.PICKUP);
+				check("unknown group name refused", dev.easyeconomy.admin.ShopAdminGui.handleChat(opPlayer, "nope") == false
+						&& EasyEconomyMod.shop().config().categories.get(0).items.size() == 2);
+				click(opPlayer, 52, ContainerInput.PICKUP);
+				check("group chat prompt consumed", dev.easyeconomy.admin.ShopAdminGui.handleChat(opPlayer, "iron gear") == false);
+				check("group bulk view names the group", slotName(opPlayer, 4).equals("Group: iron gear (2 items)"));
+				click(opPlayer, 10, ContainerInput.PICKUP);
+				for (int i = 0; i < 5; i++) {
+					click(opPlayer, 15, ContainerInput.PICKUP); // +10
+				}
+				click(opPlayer, 32, ContainerInput.PICKUP);
+				check("group buy staged", slotName(opPlayer, 10).equals("Buy price: 50"));
+				check("staged only: the shop is unchanged", EasyEconomyMod.shop().config().categories.get(0).items.size() == 2);
+				click(opPlayer, 16, ContainerInput.PICKUP);
+				var gItems = EasyEconomyMod.shop().config().categories.get(0).items;
+				check("group landed as two slots", gItems.size() == 4 && gItems.get(2).item.equals("minecraft:iron_sword")
+						&& gItems.get(3).item.equals("minecraft:iron_pickaxe") && gItems.get(2).buyPrice == 50 && gItems.get(3).buyPrice == 50);
+				String text = Files.readString(shopFile);
+				check("file holds one group entry", text.contains("\"group\": \"iron gear\"") && text.split("minecraft:iron_pickaxe", -1).length == 2);
+				click(opPlayer, 52, ContainerInput.PICKUP);
+				dev.easyeconomy.admin.ShopAdminGui.handleChat(opPlayer, "iron gear");
+				click(opPlayer, 16, ContainerInput.PICKUP);
+				check("same group twice is refused", EasyEconomyMod.shop().config().categories.get(0).items.size() == 4);
+				EasyEconomyMod.shop().save(defaultShop());
+				EasyEconomyMod.reloadShop();
+				for (int i = 0; i < opPlayer.getInventory().getContainerSize(); i++) {
+					opPlayer.getInventory().setItem(i, ItemStack.EMPTY);
+				}
+				opPlayer.closeContainer();
+				server.getPlayerList().deop(new net.minecraft.server.players.NameAndId(opPlayer.getGameProfile()));
+			} catch (Exception e) {
+				throw new IllegalStateException("group gui stage failed", e);
+			}
+		});
 		stages.put(120, () -> {
 			// bulk add: a whole inventory into one category, same settings each
 			try {

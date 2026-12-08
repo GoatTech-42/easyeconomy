@@ -87,7 +87,9 @@ public final class EasyEconomyCommands {
 						.executes(ctx -> configGui(ctx.getSource())))
 				.then(Commands.literal("settings")
 						.requires(Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
-						.executes(ctx -> configGui(ctx.getSource()))));
+						.executes(ctx -> configGui(ctx.getSource())))
+				.then(dev.easyeconomy.admin.GroupCommands.node(
+						Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))));
 	}
 
 	private static ArgumentBuilder<CommandSourceStack, ?> balanceOtherChild(EconomyService eco) {

@@ -157,4 +157,94 @@ public final class ShopGroups {
 		n.seconds = l.seconds;
 		return n;
 	}
+
+	// ---- authoring helpers (used by the in-game group commands) ----
+	// Each works on the folded form of the shop (see collapse) and returns
+	// null on success or a short reason. After a change the caller expands
+	// the config again and runs it through ShopRules like any other edit.
+
+	public static final int MAX_GROUP_ITEMS = 100;
+
+	public static boolean inUse(ShopConfig c, String group) {
+		for (ShopConfig.Category cat : c.categories) {
+			for (ShopConfig.Entry e : cat.items) {
+				if (e != null && (group.equals(e.group) || group.equals(e.fromGroup))) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	public static String create(ShopConfig c, String name, List<String> ids) {
+		if (name == null || name.isBlank()) {
+			return "give the group a name";
+		}
+		if (c.groups == null) {
+			c.groups = new java.util.LinkedHashMap<>();
+		}
+		if (c.groups.containsKey(name)) {
+			return "a group named \"" + name + "\" already exists";
+		}
+		Set<String> distinct = new LinkedHashSet<>(ids);
+		if (distinct.isEmpty()) {
+			return "no items to put in the group";
+		}
+		if (distinct.size() > MAX_GROUP_ITEMS) {
+			return "a group holds at most " + MAX_GROUP_ITEMS + " items";
+		}
+		c.groups.put(name, new ArrayList<>(distinct));
+		return null;
+	}
+
+	public static String addItem(ShopConfig c, String name, String id) {
+		List<String> list = c.groups == null ? null : c.groups.get(name);
+		if (list == null) {
+			return "no group named \"" + name + "\"";
+		}
+		if (list.contains(id)) {
+			return "already in the group";
+		}
+		if (list.size() >= MAX_GROUP_ITEMS) {
+			return "a group holds at most " + MAX_GROUP_ITEMS + " items";
+		}
+		list.add(id);
+		return null;
+	}
+
+	public static String removeItem(ShopConfig c, String name, String id) {
+		List<String> list = c.groups == null ? null : c.groups.get(name);
+		if (list == null) {
+			return "no group named \"" + name + "\"";
+		}
+		if (!list.remove(id)) {
+			return "not in the group";
+		}
+		if (list.isEmpty() && inUse(c, name)) {
+			list.add(id);
+			return "that is the last item and the group is used by the shop; remove its shop entry first or use /easyeconomy group forcedelete";
+		}
+		// plain members left from an edited group go with the item
+		for (ShopConfig.Category cat : c.categories) {
+			cat.items.removeIf(e -> e != null && name.equals(e.fromGroup) && id.equals(e.item));
+		}
+		return null;
+	}
+
+	// force also removes the shop entries that came from the group
+	public static String delete(ShopConfig c, String name, boolean force) {
+		if (c.groups == null || !c.groups.containsKey(name)) {
+			return "no group named \"" + name + "\"";
+		}
+		if (inUse(c, name)) {
+			if (!force) {
+				return "the shop still uses group \"" + name + "\"; use /easyeconomy group forcedelete to remove it and its shop entries";
+			}
+			for (ShopConfig.Category cat : c.categories) {
+				cat.items.removeIf(e -> e != null && (name.equals(e.group) || name.equals(e.fromGroup)));
+			}
+		}
+		c.groups.remove(name);
+		return null;
+	}
 }

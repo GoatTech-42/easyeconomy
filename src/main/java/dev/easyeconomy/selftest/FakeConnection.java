@@ -76,6 +76,11 @@ final class FakeConnection extends Connection {
 	public void disconnect(DisconnectionDetails details) {
 	}
 
+	// 26.4's shutdown kick calls this; the fake has no netty channel to close
+	@Override
+	public void disconnectNonBlocking(DisconnectionDetails details) {
+	}
+
 	@Override
 	public boolean isConnected() {
 		return true;
