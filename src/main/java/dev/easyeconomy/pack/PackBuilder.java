@@ -81,10 +81,9 @@ public final class PackBuilder {
 		java.util.List<String> files = new java.util.ArrayList<>();
 		files.add("assets/easyeconomy/font/gui.json");
 		files.add("assets/easyeconomy/textures/font/gui_title.png");
-		// vanilla-light reskin of the vanilla generic container texture: it
-		// shows through the gui skin's transparent slot cutouts and restyles
-		// plain chests to match while the pack is on
-		files.add("assets/minecraft/textures/gui/container/generic_54.png");
+		// no vanilla texture overrides: 26.3 draws menu labels before slot
+		// items (extractLabels before extractSlots), so the gui glyph paints
+		// its own wells and plain chests keep the vanilla look
 		// every menu icon the bedrock mapping knows, so a new button can
 		// never be left out of the java pack (v1.3.1 shipped without the
 		// sell/plus/minus/confirm models and players saw missing textures)

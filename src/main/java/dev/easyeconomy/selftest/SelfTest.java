@@ -1169,6 +1169,12 @@ public final class SelfTest {
 						check("pack has " + f, z.getEntry("assets/easyeconomy/" + f) != null);
 					}
 				}
+				// plain chests must stay vanilla: no assets/minecraft overrides
+				// in the pack (v1.4.0 reskinned generic_54 and every chest in
+				// the world drew our skin)
+				boolean vanillaOverride = z.stream()
+						.anyMatch(e -> e.getName().startsWith("assets/minecraft/"));
+				check("pack has no vanilla overrides", !vanillaOverride);
 			} catch (Exception e) {
 				check("pack readable " + e, false);
 			}

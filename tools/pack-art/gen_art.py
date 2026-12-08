@@ -200,43 +200,11 @@ def gen_gui(rows):
     divider(px, 17 + 18 * rows, ornament=False)
     plaque(px, 5, 19 + 18 * rows)
 
-    # slot cells stay fully transparent: the client draws menu titles over
-    # items, so an opaque cell would hide them, and the pack's reskinned
-    # generic_54.png provides the coin wells behind the cutouts
+    # wells painted into the glyph itself: 26.3 renders menu labels before
+    # slot items (extractLabels before extractSlots), so an opaque cell no
+    # longer hides items, and plain chests keep the vanilla texture
     for (cx, cy) in slot_cells(rows):
-        for dy in range(18):
-            for dx in range(18):
-                px[cx + dx, cy + dy] = (0, 0, 0, 0)
-    return img
-
-
-def gen_vanilla_container():
-    """Reskinned generic_54.png (256x256): the coin wells that show through
-    the skin's slot cutouts, and the whole skin plain chests/barrels draw
-    while the pack is on. Same coordinates as the vanilla texture."""
-    img = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
-    px = img.load()
-    for y in range(223):
-        for x in range(176):
-            px[x, y] = rgba(BODY)
-    frame(px, 176, 223)
-    keyline(px, 176, 223, 3, KEYLINE)
-    keyline(px, 176, 223, 5, KEYLINE_DIM)
-    for y in range(1, 16):
-        for x in range(1, 175):
-            px[x, y] = rgba(TITLE_BG)
-    divider(px, 16, x0=6, x1=169)
-    mint_emblem(px, 162, 7)
-    for j in range(6):
-        for k in range(9):
-            paint_cell(px, 7 + 18 * k, 17 + 18 * j)
-    divider(px, 125, x0=6, x1=169, ornament=False)
-    plaque(px, 5, 127)
-    for j in range(3):
-        for k in range(9):
-            paint_cell(px, 7 + 18 * k, 139 + 18 * j)
-    for k in range(9):
-        paint_cell(px, 7 + 18 * k, 197)
+        paint_cell(px, cx, cy)
     return img
 
 
@@ -711,7 +679,6 @@ def save(img, rel):
 def main():
     for rows in range(1, 7):
         save(gen_gui(rows), f"textures/font/gui_bg_{rows}.png")
-    save(gen_vanilla_container(), "minecraft/textures/gui/container/generic_54.png")
     gen_coins()
     gen_icons()
     gen_badge()

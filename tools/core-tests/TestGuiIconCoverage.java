@@ -86,6 +86,13 @@ public final class TestGuiIconCoverage {
 
 		Path packRoot = Path.of("src", "main", "resources", "resourcepacks", "gui",
 				"assets", "easyeconomy");
+		// no vanilla overrides: the pack must only carry assets/easyeconomy.
+		// v1.4.0 reskinned assets/minecraft/textures/gui/container/
+		// generic_54.png and every plain chest in the world drew our skin
+		Path vanilla = Path.of("src", "main", "resources", "resourcepacks", "gui",
+				"assets", "minecraft");
+		check("pack has no assets/minecraft overrides", !Files.exists(vanilla)
+				|| Files.walk(vanilla).noneMatch(Files::isRegularFile));
 		for (BedrockMapping.GuiIcon icon : BedrockMapping.GUI_ICONS) {
 			String model = icon.model();
 			check("carrier is an item id: " + model, icon.carrier().startsWith("minecraft:"));
