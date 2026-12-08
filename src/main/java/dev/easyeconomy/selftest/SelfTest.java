@@ -1354,6 +1354,157 @@ public final class SelfTest {
 				throw new IllegalStateException("config bounds stage failed", e);
 			}
 		});
+		// ---- shop config gui ----
+		stages.put(117, () -> {
+			// start from the default shop: the run directory persists between
+			// selftest runs, so an aborted earlier run may leave edits behind
+			try {
+				EasyEconomyMod.shop().save(defaultShop());
+				EasyEconomyMod.reloadShop();
+			} catch (Exception e) {
+				throw new IllegalStateException("shop reset failed", e);
+			}
+			// browsing and the permission gate (stage 116 left opPlayer deopped)
+			server.getPlayerList().op(new net.minecraft.server.players.NameAndId(opPlayer.getGameProfile()));
+			var beforeA = a.containerMenu;
+			dev.easyeconomy.admin.ShopAdminGui.openRoot(a);
+			check("non-op shop gui open refused", a.containerMenu == beforeA);
+			check("no shop prompt pending for a refused open",
+					dev.easyeconomy.admin.ShopAdminGui.handleChat(a, "whatever"));
+			dev.easyeconomy.admin.AdminConfigGui.open(opPlayer);
+			check("shop button shows in the config gui", slotName(opPlayer, 49).equals("Server Shop"));
+			click(opPlayer, 49, ContainerInput.PICKUP);
+			check("shop button opens the shop root",
+					opPlayer.containerMenu instanceof net.minecraft.world.inventory.ChestMenu
+						&& ((net.minecraft.world.inventory.ChestMenu) opPlayer.containerMenu).getContainer().getContainerSize() == 54);
+			check("first category shows", slotName(opPlayer, 0).equals("Valuables"));
+			check("second category shows", slotName(opPlayer, 1).equals("Blocks"));
+			click(opPlayer, 0, ContainerInput.PICKUP); // open Valuables
+			check("category view opens", slotName(opPlayer, 0).equals("diamond"));
+			check("second entry shows", slotName(opPlayer, 1).equals("netherite_ingot"));
+			click(opPlayer, 0, ContainerInput.PICKUP); // open the diamond entry
+			check("entry editor opens", slotName(opPlayer, 10).equals("Buy price: 100"));
+			check("sell price shows", slotName(opPlayer, 12).equals("Sell price: 40"));
+			check("no limit shows", slotName(opPlayer, 14).equals("Buy limit: none"));
+			click(opPlayer, 30, ContainerInput.PICKUP); // back to the category
+			check("back to the category", slotName(opPlayer, 0).equals("diamond"));
+			click(opPlayer, 45, ContainerInput.PICKUP); // back to the root
+			check("back to the root", slotName(opPlayer, 0).equals("Valuables"));
+			click(opPlayer, 45, ContainerInput.PICKUP); // back to the config gui
+			check("back lands on the config gui", slotName(opPlayer, 0).equals("Currency name (one)"));
+			opPlayer.closeContainer();
+		});
+		stages.put(118, () -> {
+			// the full edit cycle: add, dial, limit, rename, icon, delete
+			try {
+				java.nio.file.Path shopFile = EasyEconomyMod.shop().file();
+				long balBefore = bal(opPlayer);
+				dev.easyeconomy.admin.ShopAdminGui.openRoot(opPlayer);
+				click(opPlayer, 48, ContainerInput.PICKUP); // Add Category
+				check("add category closes the gui for chat",
+						!(opPlayer.containerMenu instanceof net.minecraft.world.inventory.ChestMenu));
+				check("category name consumed, not broadcast",
+						!dev.easyeconomy.admin.ShopAdminGui.handleChat(opPlayer, "Test Cat"));
+				check("category added live", EasyEconomyMod.shop().config().categories.size() == 3);
+				check("opens on the new category", slotName(opPlayer, 45).equals("Back to Categories"));
+				check("category written to the file", Files.readString(shopFile).contains("Test Cat"));
+				// duplicate category names refused
+				dev.easyeconomy.admin.ShopAdminGui.openRoot(opPlayer);
+				click(opPlayer, 48, ContainerInput.PICKUP);
+				dev.easyeconomy.admin.ShopAdminGui.handleChat(opPlayer, "Valuables");
+				check("duplicate category name refused", EasyEconomyMod.shop().config().categories.size() == 3);
+				click(opPlayer, 2, ContainerInput.PICKUP); // open Test Cat
+				// add the held item
+				opPlayer.getInventory().setItem(0, new ItemStack(Items.EMERALD, 1));
+				click(opPlayer, 47, ContainerInput.PICKUP); // Add Held Item
+				check("entry editor opens on the held item", slotName(opPlayer, 4).equals("emerald"));
+				check("held item kept", opPlayer.getMainHandItem().is(Items.EMERALD));
+				// dial the buy price to 100
+				click(opPlayer, 10, ContainerInput.PICKUP); // Buy price
+				check("number editor opens", slotName(opPlayer, 13).equals("Buy price (emerald): 0"));
+				click(opPlayer, 16, ContainerInput.PICKUP); // +100
+				check("buy price dialed", slotName(opPlayer, 13).equals("Buy price (emerald): 100"));
+				click(opPlayer, 32, ContainerInput.PICKUP); // confirm
+				check("buy price applied live",
+						EasyEconomyMod.shop().config().categories.get(2).items.get(0).buyPrice == 100);
+				check("buy price in the file", Files.readString(shopFile).contains("\"buyPrice\": 100"));
+				check("confirm returns to the entry editor", slotName(opPlayer, 4).equals("emerald"));
+				// sell price to 10
+				click(opPlayer, 12, ContainerInput.PICKUP);
+				click(opPlayer, 15, ContainerInput.PICKUP); // +10
+				click(opPlayer, 32, ContainerInput.PICKUP);
+				check("sell price applied",
+						EasyEconomyMod.shop().config().categories.get(2).items.get(0).sellPrice == 10);
+				// a limit count alone is inert (ShopService needs both halves);
+				// it applies cleanly and the window turns it on
+				click(opPlayer, 14, ContainerInput.PICKUP); // Buy limit
+				click(opPlayer, 15, ContainerInput.PICKUP); // +10
+				click(opPlayer, 32, ContainerInput.PICKUP); // confirm
+				check("count applied, back in the entry editor", slotName(opPlayer, 4).equals("emerald"));
+				check("count stored, limit still inert",
+						EasyEconomyMod.shop().config().categories.get(2).items.get(0).buyLimit != null
+								&& EasyEconomyMod.shop().config().categories.get(2).items.get(0).buyLimit.count == 10
+								&& EasyEconomyMod.shop().config().categories.get(2).items.get(0).buyLimit.seconds == 0);
+				check("inert limit not shown as active", slotName(opPlayer, 14).equals("Buy limit: 10"));
+				click(opPlayer, 15, ContainerInput.PICKUP); // Limit window
+				click(opPlayer, 24, ContainerInput.PICKUP); // +10k seconds
+				click(opPlayer, 32, ContainerInput.PICKUP);
+				check("window applied, limit now active",
+						EasyEconomyMod.shop().config().categories.get(2).items.get(0).buyLimit.seconds == 10000);
+				check("shop edits move no money", bal(opPlayer) == balBefore);
+				// remove the entry: click-twice confirm
+				click(opPlayer, 16, ContainerInput.PICKUP); // arm
+				check("first remove click only arms", slotName(opPlayer, 4).equals("emerald")
+						&& EasyEconomyMod.shop().config().categories.get(2).items.size() == 1);
+				click(opPlayer, 16, ContainerInput.PICKUP); // confirm
+				check("entry removed live", EasyEconomyMod.shop().config().categories.get(2).items.isEmpty());
+				check("back in the category view", slotName(opPlayer, 45).equals("Back to Categories"));
+				// typed item id: bad id refused, good id added
+				click(opPlayer, 48, ContainerInput.PICKUP); // Add Item by Id
+				dev.easyeconomy.admin.ShopAdminGui.handleChat(opPlayer, "minecraft:not_real");
+				check("bad id refused", EasyEconomyMod.shop().config().categories.get(2).items.isEmpty());
+				check("bad id never touches the file", !Files.readString(shopFile).contains("not_real"));
+				click(opPlayer, 48, ContainerInput.PICKUP);
+				dev.easyeconomy.admin.ShopAdminGui.handleChat(opPlayer, "minecraft:emerald");
+				check("typed id added", EasyEconomyMod.shop().config().categories.get(2).items.size() == 1);
+				click(opPlayer, 30, ContainerInput.PICKUP); // entry editor -> category
+				// rename via chat
+				click(opPlayer, 49, ContainerInput.PICKUP); // Rename Category
+				dev.easyeconomy.admin.ShopAdminGui.handleChat(opPlayer, "Renamed Cat");
+				check("category renamed", EasyEconomyMod.shop().config().categories.get(2).name.equals("Renamed Cat"));
+				check("rename in the file", Files.readString(shopFile).contains("Renamed Cat"));
+				// icon from the held item
+				opPlayer.getInventory().setItem(0, new ItemStack(Items.REDSTONE, 1));
+				click(opPlayer, 50, ContainerInput.PICKUP); // Icon from Held Item
+				check("icon changed", EasyEconomyMod.shop().config().categories.get(2).icon.equals("minecraft:redstone"));
+				// delete the category: click-twice confirm
+				click(opPlayer, 51, ContainerInput.PICKUP); // arm
+				check("first delete click only arms", EasyEconomyMod.shop().config().categories.size() == 3);
+				click(opPlayer, 51, ContainerInput.PICKUP); // confirm
+				check("category deleted", EasyEconomyMod.shop().config().categories.size() == 2);
+				check("file no longer has it", !Files.readString(shopFile).contains("Renamed Cat"));
+				check("default shop values untouched",
+						EasyEconomyMod.shop().config().categories.get(0).items.get(0).buyPrice == 100
+								&& EasyEconomyMod.shop().config().categories.get(0).items.get(1).buyLimit.count == 2);
+				check("shop edits still moved no money", bal(opPlayer) == balBefore);
+				opPlayer.getInventory().setItem(0, ItemStack.EMPTY);
+				opPlayer.closeContainer();
+			} catch (Exception e) {
+				throw new IllegalStateException("shop config stage failed", e);
+			}
+		});
+		stages.put(119, () -> {
+			// the deop cutoff: every shop path closes, including a pending prompt
+			dev.easyeconomy.admin.ShopAdminGui.openRoot(opPlayer);
+			click(opPlayer, 48, ContainerInput.PICKUP); // prompt pending
+			server.getPlayerList().deop(new net.minecraft.server.players.NameAndId(opPlayer.getGameProfile()));
+			check("deopped shop typed value refused and not applied",
+					!dev.easyeconomy.admin.ShopAdminGui.handleChat(opPlayer, "Sneaky")
+							&& EasyEconomyMod.shop().config().categories.size() == 2);
+			var before = opPlayer.containerMenu;
+			dev.easyeconomy.admin.ShopAdminGui.openRoot(opPlayer);
+			check("deopped shop gui open refused", opPlayer.containerMenu == before);
+		});
 		stages.put(109, () -> {
 			// /shop always uses the full 6-row chest, in the root and in a
 			// category view (players asked for the bigger gui)
@@ -1955,6 +2106,39 @@ public final class SelfTest {
 
 	// the shop config has no setter; the 54-category regression swaps it via
 	// reflection and always restores the original afterwards
+	// the shipped default shop (ShopService.DEFAULT_SHOP is private),
+	// rebuilt so the shop config stages always start from a known file
+	private static dev.easyeconomy.shop.ShopConfig defaultShop() {
+		dev.easyeconomy.shop.ShopConfig config = new dev.easyeconomy.shop.ShopConfig();
+		dev.easyeconomy.shop.ShopConfig.Category valuables = new dev.easyeconomy.shop.ShopConfig.Category();
+		valuables.name = "Valuables";
+		valuables.icon = "minecraft:diamond";
+		valuables.items.add(shopEntry("minecraft:diamond", 100, 40, 0, 0));
+		valuables.items.add(shopEntry("minecraft:netherite_ingot", 2500, 900, 2, 86400));
+		dev.easyeconomy.shop.ShopConfig.Category blocks = new dev.easyeconomy.shop.ShopConfig.Category();
+		blocks.name = "Blocks";
+		blocks.icon = "minecraft:grass_block";
+		blocks.items.add(shopEntry("minecraft:stone", 2, 0, 0, 0));
+		blocks.items.add(shopEntry("minecraft:glass", 4, 1, 0, 0));
+		config.categories.add(valuables);
+		config.categories.add(blocks);
+		return config;
+	}
+
+	private static dev.easyeconomy.shop.ShopConfig.Entry shopEntry(
+			String item, long buy, long sell, int limitCount, long limitSeconds) {
+		dev.easyeconomy.shop.ShopConfig.Entry e = new dev.easyeconomy.shop.ShopConfig.Entry();
+		e.item = item;
+		e.buyPrice = buy;
+		e.sellPrice = sell;
+		if (limitCount > 0 || limitSeconds > 0) {
+			e.buyLimit = new dev.easyeconomy.shop.ShopConfig.BuyLimit();
+			e.buyLimit.count = limitCount;
+			e.buyLimit.seconds = limitSeconds;
+		}
+		return e;
+	}
+
 	private static void setShopConfig(ShopService shop, dev.easyeconomy.shop.ShopConfig config) {
 		try {
 			java.lang.reflect.Field field = ShopService.class.getDeclaredField("config");

@@ -32,6 +32,9 @@ import java.util.concurrent.ConcurrentHashMap;
 // stays hand-editable exactly as before; /easyeconomy reload still works.
 public final class AdminConfigGui extends MenuGui {
 	private static final int FIELD_SLOTS = 16;
+	// entry point to the shop editor (ShopAdminGui): the shop's own
+	// categories, prices and buy limits live in shop.json, edited there
+	private static final int SHOP_SLOT = 49;
 
 	private enum Kind {
 		TOGGLE, NUMBER, TEXT, DENOMS
@@ -116,6 +119,8 @@ public final class AdminConfigGui extends MenuGui {
 					: field.icon();
 			set(i, display(field.carrier(), icon, field.label(), lore));
 		}
+		set(SHOP_SLOT, display(net.minecraft.world.item.Items.CHEST, "listings_all", "Server Shop",
+				java.util.List.of("Edit categories, items, prices", "and buy limits in shop.json.")));
 	}
 
 	@Override
@@ -123,6 +128,10 @@ public final class AdminConfigGui extends MenuGui {
 		if (!allowed(player)) {
 			player.closeContainer();
 			player.sendSystemMessage(Component.literal("The EasyEconomy config gui needs operator permission."));
+			return;
+		}
+		if (slot == SHOP_SLOT) {
+			ShopAdminGui.openRoot(player);
 			return;
 		}
 		if (slot < 0 || slot >= FIELDS.size() || slot >= FIELD_SLOTS) {

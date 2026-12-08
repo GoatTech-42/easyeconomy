@@ -33,9 +33,20 @@ public final class NumberEditorGui extends MenuGui {
 	private final long max;
 	private final long value;
 	private final String note;
+	// generalized confirm/back pair for non-config numbers (the shop admin
+	// gui): confirm returns true when the value was applied, and back leads
+	// to the view the admin came from. both null on the config-field path.
+	private final java.util.function.LongPredicate confirm;
+	private final Runnable back;
 
 	private NumberEditorGui(ServerPlayer player, String fieldKey, String fieldLabel,
 			long value, long min, long max, String note) {
+		this(player, fieldKey, fieldLabel, value, min, max, note, null, null);
+	}
+
+	private NumberEditorGui(ServerPlayer player, String fieldKey, String fieldLabel,
+			long value, long min, long max, String note,
+			java.util.function.LongPredicate confirm, Runnable back) {
 		super(player, 4);
 		this.fieldKey = fieldKey;
 		this.fieldLabel = fieldLabel;
@@ -43,6 +54,8 @@ public final class NumberEditorGui extends MenuGui {
 		this.max = max;
 		this.value = clamp(value, min, max);
 		this.note = note;
+		this.confirm = confirm;
+		this.back = back;
 		fill();
 	}
 
@@ -55,6 +68,18 @@ public final class NumberEditorGui extends MenuGui {
 		new NumberEditorGui(player, fieldKey, fieldLabel, value, min, max, note).open();
 	}
 
+	// Stepper editor for one number that is not an EeConfig field: confirm
+	// and back decide what applying and leaving mean.
+	public static void open(ServerPlayer player, String fieldLabel,
+			long value, long min, long max, String note,
+			java.util.function.LongPredicate confirm, Runnable back) {
+		if (!AdminConfigGui.allowed(player)) {
+			player.sendSystemMessage(Component.literal("The EasyEconomy config gui needs operator permission."));
+			return;
+		}
+		new NumberEditorGui(player, null, fieldLabel, value, min, max, note, confirm, back).open();
+	}
+
 	@Override
 	protected Component title() {
 		return styledTitle(fieldLabel);
@@ -62,7 +87,7 @@ public final class NumberEditorGui extends MenuGui {
 
 	@Override
 	protected void reopenSelf() {
-		new NumberEditorGui(player, fieldKey, fieldLabel, value, min, max, note).open();
+		new NumberEditorGui(player, fieldKey, fieldLabel, value, min, max, note, confirm, back).open();
 	}
 
 	private void fill() {
@@ -75,9 +100,9 @@ public final class NumberEditorGui extends MenuGui {
 			String name = (delta > 0 ? "+" : "-") + stepLabel(Math.abs(delta));
 			set(STEPPER_SLOTS[i], display(Items.ARROW, delta > 0 ? "plus" : "minus", name, List.of()));
 		}
-		set(BACK, display(Items.ARROW, "back", "Back to Config", List.of("Nothing is changed yet.")));
+		set(BACK, display(Items.ARROW, "back", confirm == null ? "Back to Config" : "Back", List.of("Nothing is changed yet.")));
 		set(CONFIRM, display(Items.DYE.lime(), "confirm", "Set to " + value,
-				List.of("Writes config.json and reloads.")));
+				List.of(confirm == null ? "Writes config.json and reloads." : "Writes shop.json and reloads.")));
 	}
 
 	@Override
@@ -88,7 +113,11 @@ public final class NumberEditorGui extends MenuGui {
 			return;
 		}
 		if (slot == BACK) {
-			AdminConfigGui.open(player);
+			if (back != null) {
+				back.run();
+			} else {
+				AdminConfigGui.open(player);
+			}
 			return;
 		}
 		for (int i = 0; i < STEPPER_SLOTS.length; i++) {
@@ -97,12 +126,18 @@ public final class NumberEditorGui extends MenuGui {
 				// re-dial with the clamped value: saturating, so a big step
 				// can never wrap past a bound
 				if (adjusted != value) {
-					new NumberEditorGui(player, fieldKey, fieldLabel, adjusted, min, max, note).open();
+					new NumberEditorGui(player, fieldKey, fieldLabel, adjusted, min, max, note, confirm, back).open();
 				}
 				return;
 			}
 		}
 		if (slot != CONFIRM) {
+			return;
+		}
+		if (confirm != null) {
+			if (confirm.test(value) && back != null) {
+				back.run();
+			}
 			return;
 		}
 		EeConfig candidate = ConfigManager.get().copy();

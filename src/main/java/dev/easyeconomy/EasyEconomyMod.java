@@ -50,13 +50,18 @@ public final class EasyEconomyMod implements ModInitializer {
 				LOGGER.info("bedrock player joined via geyser: {}", handler.player.getGameProfile().name());
 			}
 		});
-		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
-				dev.easyeconomy.admin.AdminConfigGui.handleDisconnect(handler.player));
-		// the admin config gui's typed values: a pending prompt consumes the
-		// chat message so a config value is never broadcast to other players
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+			dev.easyeconomy.admin.AdminConfigGui.handleDisconnect(handler.player);
+			dev.easyeconomy.admin.ShopAdminGui.handleDisconnect(handler.player);
+		});
+		// the admin guis' typed values: a pending prompt consumes the chat
+		// message so a config or shop value is never broadcast to players.
+		// the config prompt gets first refusal, then the shop prompt
 		net.fabricmc.fabric.api.message.v1.ServerMessageEvents.ALLOW_CHAT_MESSAGE.register(
 				(message, sender, params) -> dev.easyeconomy.admin.AdminConfigGui.handleChat(
-						sender, message.decoratedContent().getString()));
+						sender, message.decoratedContent().getString())
+						&& dev.easyeconomy.admin.ShopAdminGui.handleChat(
+								sender, message.decoratedContent().getString()));
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
 			packServer.stop();
 			shop.saveLimits();
@@ -109,6 +114,14 @@ public final class EasyEconomyMod implements ModInitializer {
 		shop.load();
 		challenges.load();
 		rebuildPack();
+	}
+
+	// Shop-only reload for the shop admin gui: flush per-player buy windows
+	// first, because load() re-reads them from disk and would roll unsaved
+	// windows back to the last autosave.
+	public static void reloadShop() {
+		shop.saveLimits();
+		shop.load();
 	}
 
 	private static synchronized void rebuildPack() {

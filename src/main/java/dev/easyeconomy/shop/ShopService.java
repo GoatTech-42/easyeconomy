@@ -57,6 +57,21 @@ public final class ShopService {
 		return config;
 	}
 
+	public Path file() {
+		return file;
+	}
+
+	// Saves a validated candidate as the live shop file. The atomic write
+	// means a crash mid-save can never leave a half-written json. Callers
+	// reload (EasyEconomyMod.reloadShop) so the live object is the one
+	// load() re-reads and re-validates, never the hand-built candidate.
+	// Gson writes plain json: a gui save drops the hand-written comments
+	// the default file ships with, and the file stays hand-editable after.
+	public synchronized void save(ShopConfig candidate) throws java.io.IOException {
+		Files.createDirectories(file.getParent());
+		ConfigManager.writeAtomic(file, GSON.toJson(candidate));
+	}
+
 	public Item itemOf(ShopConfig.Entry entry) {
 		return itemCache.computeIfAbsent(entry.item, id -> {
 			Identifier parsed = Identifier.tryParse(id);
