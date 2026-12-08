@@ -245,6 +245,65 @@ public final class SelfTest {
 				a.getInventory().setItem(i, savedInv.get(i));
 			}
 		});
+		stages.put(63, () -> {
+			// item groups and readable names through the real server: a shop.json
+			// with a group is loaded by ShopService, a group member is bought with
+			// a real chest click, the menu shows readable names, and a gui-style
+			// save folds the untouched group back into one entry.
+			ShopService shop = EasyEconomyMod.shop();
+			EconomyService eco = EasyEconomyMod.economy();
+			var savedInv = new ArrayList<ItemStack>();
+			for (int i = 0; i < a.getInventory().getContainerSize(); i++) {
+				savedInv.add(a.getInventory().getItem(i).copy());
+			}
+			long balBefore = bal(a);
+			a.getInventory().clearContent();
+			dev.easyeconomy.shop.ShopConfig original = shop.config();
+			java.nio.file.Path file = shop.file();
+			try {
+				String originalText = java.nio.file.Files.readString(file);
+				// load() re-reads the limits file; flush unsaved buys first
+				shop.saveLimits();
+				String json = "{\"groups\":{\"iron gear\":[\"minecraft:iron_sword\",\"minecraft:iron_pickaxe\",\"minecraft:netherite_ingot\"]},"
+						+ "\"categories\":[{\"name\":\"Gear\",\"icon\":\"minecraft:iron_sword\",\"items\":["
+						+ "{\"group\":\"iron gear\",\"buyPrice\":7,\"sellPrice\":3}]}]}";
+				java.nio.file.Files.writeString(file, json);
+				shop.load();
+				var items = shop.config().categories.get(0).items;
+				check("group expands on load", items.size() == 3 && items.get(0).item.equals("minecraft:iron_sword")
+						&& items.get(2).item.equals("minecraft:netherite_ingot") && items.get(2).buyPrice == 7);
+				ShopGui.openRoot(a, shop, eco);
+				click(a, 0, ContainerInput.PICKUP); // Gear category
+				var menu = a.containerMenu;
+				String n0 = menu.getSlot(0).getItem().getHoverName().getString();
+				String n2 = menu.getSlot(2).getItem().getHoverName().getString();
+				check("menu shows readable names", n0.equals("Iron Sword") && n2.equals("Netherite Ingot"));
+				check("no raw ids in menu names", !n0.contains("_") && !n2.contains("_"));
+				console("eco give itest_a 100");
+				long balMid = bal(a);
+				click(a, 1, ContainerInput.PICKUP); // iron pickaxe @7
+				check("group member buy debits", bal(a) == balMid - 7);
+				check("group member buy delivers", countItem(a, Items.IRON_PICKAXE) == 1);
+				a.closeContainer();
+				java.nio.file.Files.writeString(file, "{}");
+				shop.save(shop.config());
+				String saved = java.nio.file.Files.readString(file);
+				check("save folds untouched group", saved.contains("\"group\": \"iron gear\"") && saved.split("minecraft:iron_pickaxe", -1).length == 2 && !saved.contains("fromGroup"));
+				shop.load();
+				check("folded file reloads to the same three items", shop.config().categories.get(0).items.size() == 3);
+				java.nio.file.Files.writeString(file, originalText);
+				shop.load();
+			} catch (java.io.IOException ex) {
+				throw new IllegalStateException(ex);
+			} finally {
+				setShopConfig(shop, original);
+				a.getInventory().clearContent();
+				for (int i = 0; i < savedInv.size(); i++) {
+					a.getInventory().setItem(i, savedInv.get(i));
+				}
+				console("eco set itest_a " + balBefore);
+			}
+		});
 		stages.put(64, () -> {
 			// duplicate-item pricing and the gui sell failure paths. two entries
 			// for the same item at different sell prices must pay the price of
@@ -1380,14 +1439,14 @@ public final class SelfTest {
 			check("first category shows", slotName(opPlayer, 0).equals("Valuables"));
 			check("second category shows", slotName(opPlayer, 1).equals("Blocks"));
 			click(opPlayer, 0, ContainerInput.PICKUP); // open Valuables
-			check("category view opens", slotName(opPlayer, 0).equals("diamond"));
-			check("second entry shows", slotName(opPlayer, 1).equals("netherite_ingot"));
+			check("category view opens", slotName(opPlayer, 0).equals("Diamond"));
+			check("second entry shows", slotName(opPlayer, 1).equals("Netherite Ingot"));
 			click(opPlayer, 0, ContainerInput.PICKUP); // open the diamond entry
 			check("entry editor opens", slotName(opPlayer, 10).equals("Buy price: 100"));
 			check("sell price shows", slotName(opPlayer, 12).equals("Sell price: 40"));
 			check("no limit shows", slotName(opPlayer, 14).equals("Buy limit: none"));
 			click(opPlayer, 30, ContainerInput.PICKUP); // back to the category
-			check("back to the category", slotName(opPlayer, 0).equals("diamond"));
+			check("back to the category", slotName(opPlayer, 0).equals("Diamond"));
 			click(opPlayer, 45, ContainerInput.PICKUP); // back to the root
 			check("back to the root", slotName(opPlayer, 0).equals("Valuables"));
 			click(opPlayer, 45, ContainerInput.PICKUP); // back to the config gui
@@ -1417,18 +1476,18 @@ public final class SelfTest {
 				// add the held item
 				opPlayer.getInventory().setItem(0, new ItemStack(Items.EMERALD, 1));
 				click(opPlayer, 47, ContainerInput.PICKUP); // Add Held Item
-				check("entry editor opens on the held item", slotName(opPlayer, 4).equals("emerald"));
+				check("entry editor opens on the held item", slotName(opPlayer, 4).equals("Emerald"));
 				check("held item kept", opPlayer.getMainHandItem().is(Items.EMERALD));
 				// dial the buy price to 100
 				click(opPlayer, 10, ContainerInput.PICKUP); // Buy price
-				check("number editor opens", slotName(opPlayer, 13).equals("Buy price (emerald): 0"));
+				check("number editor opens", slotName(opPlayer, 13).equals("Buy price (Emerald): 0"));
 				click(opPlayer, 16, ContainerInput.PICKUP); // +100
-				check("buy price dialed", slotName(opPlayer, 13).equals("Buy price (emerald): 100"));
+				check("buy price dialed", slotName(opPlayer, 13).equals("Buy price (Emerald): 100"));
 				click(opPlayer, 32, ContainerInput.PICKUP); // confirm
 				check("buy price applied live",
 						EasyEconomyMod.shop().config().categories.get(2).items.get(0).buyPrice == 100);
 				check("buy price in the file", Files.readString(shopFile).contains("\"buyPrice\": 100"));
-				check("confirm returns to the entry editor", slotName(opPlayer, 4).equals("emerald"));
+				check("confirm returns to the entry editor", slotName(opPlayer, 4).equals("Emerald"));
 				// sell price to 10
 				click(opPlayer, 12, ContainerInput.PICKUP);
 				click(opPlayer, 15, ContainerInput.PICKUP); // +10
@@ -1440,7 +1499,7 @@ public final class SelfTest {
 				click(opPlayer, 14, ContainerInput.PICKUP); // Buy limit
 				click(opPlayer, 15, ContainerInput.PICKUP); // +10
 				click(opPlayer, 32, ContainerInput.PICKUP); // confirm
-				check("count applied, back in the entry editor", slotName(opPlayer, 4).equals("emerald"));
+				check("count applied, back in the entry editor", slotName(opPlayer, 4).equals("Emerald"));
 				check("count stored, limit still inert",
 						EasyEconomyMod.shop().config().categories.get(2).items.get(0).buyLimit != null
 								&& EasyEconomyMod.shop().config().categories.get(2).items.get(0).buyLimit.count == 10
@@ -1454,7 +1513,7 @@ public final class SelfTest {
 				check("shop edits move no money", bal(opPlayer) == balBefore);
 				// remove the entry: click-twice confirm
 				click(opPlayer, 16, ContainerInput.PICKUP); // arm
-				check("first remove click only arms", slotName(opPlayer, 4).equals("emerald")
+				check("first remove click only arms", slotName(opPlayer, 4).equals("Emerald")
 						&& EasyEconomyMod.shop().config().categories.get(2).items.size() == 1);
 				click(opPlayer, 16, ContainerInput.PICKUP); // confirm
 				check("entry removed live", EasyEconomyMod.shop().config().categories.get(2).items.isEmpty());

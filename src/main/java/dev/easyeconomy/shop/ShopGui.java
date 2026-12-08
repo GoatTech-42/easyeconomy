@@ -239,7 +239,8 @@ public final class ShopGui extends MenuGui {
 
 	private String displayName(ShopConfig.Entry entry, Item item) {
 		Component name = item.getName(new net.minecraft.world.item.ItemStack(item));
-		return name.getString();
+		String text = name.getString();
+		return dev.easyeconomy.util.ItemNames.looksRaw(text, entry.item) ? dev.easyeconomy.util.ItemNames.pretty(entry.item) : text;
 	}
 
 	private Item itemOr(String id, Item fallback) {

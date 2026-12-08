@@ -1,10 +1,14 @@
 package dev.easyeconomy.shop;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class ShopConfig {
 	public List<Category> categories = new ArrayList<>();
+	// named item groups, see ShopGroups
+	public Map<String, List<String>> groups = new LinkedHashMap<>();
 
 	public static final class Category {
 		public String name = "category";
@@ -17,6 +21,10 @@ public final class ShopConfig {
 		public long buyPrice = 0;
 		public long sellPrice = 0;
 		public BuyLimit buyLimit;
+		// set instead of item: one entry for every item in that group
+		public String group;
+		// runtime only, never written: the group this entry was expanded from
+		public transient String fromGroup;
 
 		public String key() {
 			return item + "@" + buyPrice;
@@ -34,6 +42,12 @@ public final class ShopConfig {
 	public ShopConfig copy() {
 		ShopConfig c = new ShopConfig();
 		c.categories = new ArrayList<>();
+		c.groups = new LinkedHashMap<>();
+		if (groups != null) {
+			for (Map.Entry<String, List<String>> g : groups.entrySet()) {
+				c.groups.put(g.getKey(), g.getValue() == null ? new ArrayList<>() : new ArrayList<>(g.getValue()));
+			}
+		}
 		if (categories != null) {
 			for (Category cat : categories) {
 				if (cat == null) {
@@ -52,6 +66,8 @@ public final class ShopConfig {
 						ee.item = e.item;
 						ee.buyPrice = e.buyPrice;
 						ee.sellPrice = e.sellPrice;
+						ee.group = e.group;
+						ee.fromGroup = e.fromGroup;
 						if (e.buyLimit != null) {
 							ee.buyLimit = new BuyLimit();
 							ee.buyLimit.count = e.buyLimit.count;

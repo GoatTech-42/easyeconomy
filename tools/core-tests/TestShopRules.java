@@ -100,6 +100,73 @@ public final class TestShopRules {
 				&& ShopRules.maxFor("limitSeconds") == ShopRules.MAX_LIMIT_SECONDS
 				&& ShopRules.minFor("sellPrice") == 0);
 
+		// ---- item display names ----
+		check("name: netherite ingot", dev.easyeconomy.util.ItemNames.pretty("minecraft:netherite_ingot").equals("Netherite Ingot"));
+		check("name: no namespace", dev.easyeconomy.util.ItemNames.pretty("diamond_sword").equals("Diamond Sword"));
+		check("name: modded namespace", dev.easyeconomy.util.ItemNames.pretty("somemod:ruby_gem").equals("Ruby Gem"));
+		check("name: small words", dev.easyeconomy.util.ItemNames.pretty("minecraft:eye_of_ender").equals("Eye of Ender"));
+		check("name: digits kept", dev.easyeconomy.util.ItemNames.pretty("minecraft:music_disc_13").equals("Music Disc 13"));
+		check("name: blank and null", dev.easyeconomy.util.ItemNames.pretty("").isEmpty() && dev.easyeconomy.util.ItemNames.pretty(null).isEmpty());
+		check("raw detection", dev.easyeconomy.util.ItemNames.looksRaw("netherite_ingot", "minecraft:netherite_ingot")
+				&& dev.easyeconomy.util.ItemNames.looksRaw("item.minecraft.x", null)
+				&& !dev.easyeconomy.util.ItemNames.looksRaw("Netherite Ingot", "minecraft:netherite_ingot"));
+		ShopConfig named = shop.copy();
+		named.categories.get(0).items.get(0).buyPrice = -1;
+		check("error text uses the readable name", ShopRules.check(named, id -> true).contains("Diamond buy price"));
+
+		// ---- item groups ----
+		ShopConfig g = new ShopConfig();
+		g.groups.put("diamond gear", new java.util.ArrayList<>(List.of("minecraft:diamond_sword", "minecraft:diamond_pickaxe", "minecraft:diamond_axe", "minecraft:diamond_sword")));
+		ShopConfig.Category gear = category("Gear", "minecraft:diamond_sword");
+		gear.items.add(entry("minecraft:diamond_axe", 999, 0, 0, 0));
+		ShopConfig.Entry ge = new ShopConfig.Entry();
+		ge.item = "";
+		ge.group = "diamond gear";
+		ge.buyPrice = 500;
+		ge.sellPrice = 100;
+		ge.buyLimit = new ShopConfig.BuyLimit();
+		ge.buyLimit.count = 2;
+		ge.buyLimit.seconds = 60;
+		gear.items.add(ge);
+		g.categories.add(gear);
+		g.categories.add(category("Bad", "minecraft:stone"));
+		ShopConfig.Entry missing = new ShopConfig.Entry();
+		missing.group = "nope";
+		g.categories.get(1).items.add(missing);
+		ShopConfig.Entry emptyG = new ShopConfig.Entry();
+		emptyG.group = "empty";
+		g.groups.put("empty", new java.util.ArrayList<>());
+		g.categories.get(1).items.add(emptyG);
+		ShopConfig expandedSrc = g.copy();
+		int dropped = dev.easyeconomy.shop.ShopGroups.expand(g);
+		check("missing and empty groups are dropped", dropped == 2 && g.categories.get(1).items.isEmpty());
+		List<ShopConfig.Entry> items = g.categories.get(0).items;
+		check("group expands to one entry per distinct item, minus plain duplicates", items.size() == 3);
+		check("plain entry untouched", items.get(0).item.equals("minecraft:diamond_axe") && items.get(0).buyPrice == 999 && items.get(0).fromGroup == null);
+		check("members carry price and sell price", items.get(1).item.equals("minecraft:diamond_sword") && items.get(1).buyPrice == 500 && items.get(2).sellPrice == 100);
+		check("members get their own limit object", items.get(1).buyLimit != items.get(2).buyLimit && items.get(2).buyLimit.count == 2 && items.get(2).buyLimit.seconds == 60);
+		check("expanded shop validates", ShopRules.check(g, id -> true) == null);
+		check("group with an unknown item is refused", ShopRules.check(g, id -> !id.endsWith("pickaxe")) != null);
+		ShopConfig folded = dev.easyeconomy.shop.ShopGroups.collapse(g);
+		List<ShopConfig.Entry> fi = folded.categories.get(0).items;
+		check("untouched group folds to one entry", fi.size() == 2 && "diamond gear".equals(fi.get(1).group) && fi.get(1).item.isEmpty() && fi.get(1).buyPrice == 500);
+		ShopConfig reload = folded.copy();
+		dev.easyeconomy.shop.ShopGroups.expand(reload);
+		check("fold then expand round trips", reload.categories.get(0).items.size() == 3 && reload.categories.get(0).items.get(2).item.equals("minecraft:diamond_pickaxe"));
+		ShopConfig edited = g.copy();
+		edited.categories.get(0).items.get(1).buyPrice = 450;
+		ShopConfig keep = dev.easyeconomy.shop.ShopGroups.collapse(edited);
+		check("a changed member keeps the group expanded", keep.categories.get(0).items.size() == 3 && keep.categories.get(0).items.get(1).buyPrice == 450);
+		ShopConfig removed = g.copy();
+		removed.categories.get(0).items.remove(2);
+		ShopConfig keep2 = dev.easyeconomy.shop.ShopGroups.collapse(removed);
+		check("a removed member is not brought back", keep2.categories.get(0).items.size() == 2 && keep2.categories.get(0).items.stream().noneMatch(x -> x.group != null));
+		check("fromGroup is not written to json", fromGroupIsTransient());
+		check("expandedSrc copy keeps group entry", expandedSrc.categories.get(0).items.get(1).group.equals("diamond gear"));
+		ShopConfig none = new ShopConfig();
+		none.groups = null;
+		check("null groups are safe", dev.easyeconomy.shop.ShopGroups.expand(none) == 0 && ShopRules.check(none, id -> true) == null);
+
 		System.out.println("PASS " + checks + " assertions");
 	}
 
@@ -121,6 +188,14 @@ public final class TestShopRules {
 			e.buyLimit.seconds = limitSeconds;
 		}
 		return e;
+	}
+
+	private static boolean fromGroupIsTransient() {
+		try {
+			return java.lang.reflect.Modifier.isTransient(ShopConfig.Entry.class.getField("fromGroup").getModifiers());
+		} catch (NoSuchFieldException ex) {
+			return false;
+		}
 	}
 
 	private static void check(String name, boolean ok) {
