@@ -5,6 +5,7 @@ import dev.easyeconomy.config.ConfigManager;
 import dev.easyeconomy.currency.CurrencyItems;
 import dev.easyeconomy.gui.MenuGui;
 import dev.easyeconomy.shop.ShopConfig;
+import dev.easyeconomy.shop.ShopGroups;
 import dev.easyeconomy.shop.ShopRules;
 import dev.easyeconomy.shop.ShopService;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -48,6 +49,7 @@ public final class ShopAdminGui extends MenuGui {
 	private static final int CAT_RENAME = 49;
 	private static final int CAT_ICON = 50;
 	private static final int CAT_DELETE = 51;
+	private static final int CAT_ADD_GROUP = 52;
 	// entry view (4 rows)
 	private static final int ENTRY_ITEM = 4;
 	private static final int ENTRY_BUY = 10;
@@ -88,7 +90,7 @@ public final class ShopAdminGui extends MenuGui {
 	// In-progress bulk adds, keyed by the admin's uuid: the four settings
 	// dialed in the bulk view, stamped on every added item at confirm.
 	// Nothing here touches the shop until the confirm click.
-	private record BulkDraft(int catIndex, long buy, long sell, long limitCount, long limitSeconds) {
+	private record BulkDraft(int catIndex, long buy, long sell, long limitCount, long limitSeconds, String group) {
 	}
 
 	private static final Map<UUID, BulkDraft> BULK_DRAFTS = new ConcurrentHashMap<>();
@@ -197,6 +199,10 @@ public final class ShopAdminGui extends MenuGui {
 				set(CAT_ADD_TYPED, display(Items.FEATHER, "edit", "Add Item by Id",
 						List.of("Click, then type the item id in chat.",
 								"Like minecraft:diamond.")));
+				set(CAT_ADD_GROUP, display(Items.HOPPER, "plus", "Add Item Group",
+						List.of("Adds every item of a group at one price.",
+								"Click, then type the group name in chat.",
+								"Make groups with /easyeconomy group create.")));
 				set(CAT_RENAME, display(Items.FEATHER, "edit", "Rename Category",
 						List.of("Now: " + cat.name, "Click, then type the name in chat.")));
 				set(CAT_ICON, display(Items.FEATHER, "edit", "Icon from Held Item",
@@ -246,10 +252,17 @@ public final class ShopAdminGui extends MenuGui {
 					set(BULK_BACK, display(Items.ARROW, "back", "Back (category gone)", List.of()));
 					return;
 				}
+				if (draft.group() != null) {
+					java.util.List<String> gids = ShopGroups.collapse(config).groups.get(draft.group());
+					int gn = gids == null ? 0 : gids.size();
+					set(BULK_INFO, display(Items.HOPPER, "Group: " + draft.group() + " (" + gn + " items)", List.of(
+							"Every item in the group gets the settings below.",
+							"Items the category already sells on their own are kept as they are.")));
+				}
 				BulkScan scan = bulkScan(cat);
 				int room = Math.max(ShopRules.MAX_ENTRIES - cat.items.size(), 0);
 				int adding = Math.min(scan.ids().size(), room);
-				set(BULK_INFO, display(Items.HOPPER, scan.ids().size() + " new items in your inventory", List.of(
+				if (draft.group() == null) set(BULK_INFO, display(Items.HOPPER, scan.ids().size() + " new items in your inventory", List.of(
 						scan.alreadyThere() > 0
 								? scan.alreadyThere() + " already in \"" + cat.name + "\", kept as they are."
 								: "Nothing already in \"" + cat.name + "\".",
@@ -274,7 +287,10 @@ public final class ShopAdminGui extends MenuGui {
 						"Limit window: " + (draft.limitSeconds() > 0 ? draft.limitSeconds() + "s" : "none"), List.of(
 						"The window the buy limit counts in, in seconds.",
 						"86400 is a day. Click to dial a new value.")));
-				set(BULK_CONFIRM, display(Items.DYE.lime(), "confirm",
+				if (draft.group() != null) {
+					set(BULK_CONFIRM, display(Items.DYE.lime(), "confirm", "Add group \"" + draft.group() + "\"",
+							List.of("One entry for the whole group, these settings on each item.")));
+				} else set(BULK_CONFIRM, display(Items.DYE.lime(), "confirm",
 						adding > 0 ? "Add " + adding + " items" : "Nothing to add", List.of(
 						adding > 0
 								? "Every new item gets these settings."
@@ -356,7 +372,7 @@ public final class ShopAdminGui extends MenuGui {
 					return;
 				}
 				if (slot == CAT_ADD_INV) {
-					BULK_DRAFTS.put(player.getUUID(), new BulkDraft(catIndex, 0, 0, 0, 0));
+					BULK_DRAFTS.put(player.getUUID(), new BulkDraft(catIndex, 0, 0, 0, 0, null));
 					openBulk(player, catIndex);
 					return;
 				}
@@ -369,6 +385,18 @@ public final class ShopAdminGui extends MenuGui {
 					player.sendSystemMessage(Component.literal(
 							"Type the item id to add to \"" + cat.name + "\" (like minecraft:diamond)."
 									+ " Type \"cancel\" to keep the shop as it is."));
+					return;
+				}
+				if (slot == CAT_ADD_GROUP) {
+					List<String> names = new ArrayList<>(ShopGroups.collapse(shop().config()).groups.keySet());
+					if (names.isEmpty()) {
+						player.sendSystemMessage(Component.literal(
+								"There are no item groups yet. Make one with /easyeconomy group create <name>."));
+						return;
+					}
+					prompt(new Pending("addGroup", catIndex));
+					player.sendSystemMessage(Component.literal("Type the group to add to \"" + cat.name + "\". Groups: "
+							+ String.join(", ", names) + ". Type \"cancel\" to keep the shop as it is."));
 					return;
 				}
 				if (slot == CAT_RENAME) {
@@ -493,10 +521,10 @@ public final class ShopAdminGui extends MenuGui {
 
 	private static void updateDraft(UUID admin, String kind, long value) {
 		BULK_DRAFTS.computeIfPresent(admin, (id, d) -> switch (kind) {
-			case "buyPrice" -> new BulkDraft(d.catIndex(), value, d.sell(), d.limitCount(), d.limitSeconds());
-			case "sellPrice" -> new BulkDraft(d.catIndex(), d.buy(), value, d.limitCount(), d.limitSeconds());
-			case "limitCount" -> new BulkDraft(d.catIndex(), d.buy(), d.sell(), value, d.limitSeconds());
-			default -> new BulkDraft(d.catIndex(), d.buy(), d.sell(), d.limitCount(), value);
+			case "buyPrice" -> new BulkDraft(d.catIndex(), value, d.sell(), d.limitCount(), d.limitSeconds(), d.group());
+			case "sellPrice" -> new BulkDraft(d.catIndex(), d.buy(), value, d.limitCount(), d.limitSeconds(), d.group());
+			case "limitCount" -> new BulkDraft(d.catIndex(), d.buy(), d.sell(), value, d.limitSeconds(), d.group());
+			default -> new BulkDraft(d.catIndex(), d.buy(), d.sell(), d.limitCount(), value, d.group());
 		});
 	}
 
@@ -550,6 +578,10 @@ public final class ShopAdminGui extends MenuGui {
 	// the room left in the category; anything over the cap is reported,
 	// never silently dropped into an over-long list ShopRules would refuse.
 	private void confirmBulk(ServerPlayer admin, int catIndex, BulkDraft draft) {
+		if (draft.group() != null) {
+			confirmGroup(admin, catIndex, draft);
+			return;
+		}
 		ShopConfig candidate = shop().config().copy();
 		ShopConfig.Category target = categoryAt(candidate, catIndex);
 		if (target == null) {
@@ -590,6 +622,38 @@ public final class ShopAdminGui extends MenuGui {
 				+ (notes.isEmpty() ? "" : " (" + String.join(", ", notes) + ")");
 		BULK_DRAFTS.remove(admin.getUUID());
 		apply(admin, candidate, summary);
+		openCategory(admin, catIndex);
+	}
+
+	// Adds one group entry to the category with the dialed settings. Works
+	// on the folded shop so other groups stay single entries; the entry is
+	// expanded before validation like every other edit.
+	private void confirmGroup(ServerPlayer admin, int catIndex, BulkDraft draft) {
+		ShopConfig candidate = ShopGroups.collapse(shop().config());
+		ShopConfig.Category target = categoryAt(candidate, catIndex);
+		if (target == null || candidate.groups == null || !candidate.groups.containsKey(draft.group())) {
+			admin.sendSystemMessage(Component.literal("That category or group is gone; open the shop config again."));
+			BULK_DRAFTS.remove(admin.getUUID());
+			openRoot(admin);
+			return;
+		}
+		for (ShopConfig.Entry e : target.items) {
+			if (draft.group().equals(e.group) || draft.group().equals(e.fromGroup)) {
+				admin.sendSystemMessage(Component.literal("\"" + target.name + "\" already has group \"" + draft.group() + "\"."));
+				return;
+			}
+		}
+		ShopConfig.Entry e = new ShopConfig.Entry();
+		e.item = "";
+		e.group = draft.group();
+		ShopRules.setNumber(e, "buyPrice", draft.buy());
+		ShopRules.setNumber(e, "sellPrice", draft.sell());
+		ShopRules.setNumber(e, "limitCount", draft.limitCount());
+		ShopRules.setNumber(e, "limitSeconds", draft.limitSeconds());
+		target.items.add(e);
+		ShopGroups.expand(candidate);
+		BULK_DRAFTS.remove(admin.getUUID());
+		apply(admin, candidate, "Group \"" + draft.group() + "\" added to \"" + target.name + "\"");
 		openCategory(admin, catIndex);
 	}
 
@@ -746,6 +810,22 @@ public final class ShopAdminGui extends MenuGui {
 				// addEntry validates the whole candidate, so a bad or unknown
 				// id is refused there with the reason
 				addEntry(sender, pending.catIndex(), id);
+			}
+			case "addGroup" -> {
+				String name = text.trim();
+				ShopConfig raw = ShopGroups.collapse(shop().config());
+				if (categoryAt(raw, pending.catIndex()) == null) {
+					sender.sendSystemMessage(Component.literal("That category is gone; open the shop config again."));
+					openRoot(sender);
+					return false;
+				}
+				if (!raw.groups.containsKey(name)) {
+					sender.sendSystemMessage(Component.literal("No group named \"" + name + "\"."));
+					openCategory(sender, pending.catIndex());
+					return false;
+				}
+				BULK_DRAFTS.put(sender.getUUID(), new BulkDraft(pending.catIndex(), 0, 0, 0, 0, name));
+				openBulk(sender, pending.catIndex());
 			}
 			default -> {
 				sender.sendSystemMessage(Component.literal("Shop edit expired; open the shop config again."));

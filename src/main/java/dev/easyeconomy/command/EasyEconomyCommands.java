@@ -86,7 +86,8 @@ public final class EasyEconomyCommands {
 						.executes(ctx -> configGui(ctx.getSource())))
 				.then(Commands.literal("settings")
 						.requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
-						.executes(ctx -> configGui(ctx.getSource()))));
+						.executes(ctx -> configGui(ctx.getSource())))
+				.then(dev.easyeconomy.admin.GroupCommands.node(Commands.hasPermission(Commands.LEVEL_ADMINS))));
 	}
 
 	private static ArgumentBuilder<CommandSourceStack, ?> balanceOtherChild(EconomyService eco) {

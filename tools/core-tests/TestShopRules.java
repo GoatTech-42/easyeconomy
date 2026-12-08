@@ -167,6 +167,35 @@ public final class TestShopRules {
 		none.groups = null;
 		check("null groups are safe", dev.easyeconomy.shop.ShopGroups.expand(none) == 0 && ShopRules.check(none, id -> true) == null);
 
+		// ---- group authoring helpers ----
+		ShopConfig ga = new ShopConfig();
+		ga.categories.add(category("Gear", "minecraft:stone"));
+		check("create refuses blank", dev.easyeconomy.shop.ShopGroups.create(ga, " ", List.of("minecraft:stone")) != null);
+		check("create refuses empty", dev.easyeconomy.shop.ShopGroups.create(ga, "g", List.of()) != null);
+		check("create dedupes", dev.easyeconomy.shop.ShopGroups.create(ga, "g", List.of("minecraft:stone", "minecraft:stone", "minecraft:dirt")) == null && ga.groups.get("g").size() == 2);
+		check("create refuses a duplicate name", dev.easyeconomy.shop.ShopGroups.create(ga, "g", List.of("minecraft:dirt")) != null);
+		check("add item", dev.easyeconomy.shop.ShopGroups.addItem(ga, "g", "minecraft:sand") == null && ga.groups.get("g").size() == 3);
+		check("add twice refused", dev.easyeconomy.shop.ShopGroups.addItem(ga, "g", "minecraft:sand") != null);
+		check("add to a missing group refused", dev.easyeconomy.shop.ShopGroups.addItem(ga, "zz", "minecraft:sand") != null);
+		java.util.List<String> many = new java.util.ArrayList<>();
+		for (int i = 0; i < dev.easyeconomy.shop.ShopGroups.MAX_GROUP_ITEMS + 1; i++) {
+			many.add("minecraft:i" + i);
+		}
+		check("create refuses an oversize group", dev.easyeconomy.shop.ShopGroups.create(ga, "big", many) != null && !ga.groups.containsKey("big"));
+		ShopConfig.Entry gu = new ShopConfig.Entry();
+		gu.group = "g";
+		gu.buyPrice = 4;
+		ga.categories.get(0).items.add(gu);
+		check("in use detected", dev.easyeconomy.shop.ShopGroups.inUse(ga, "g"));
+		check("delete in use refused", dev.easyeconomy.shop.ShopGroups.delete(ga, "g", false) != null && ga.groups.containsKey("g"));
+		dev.easyeconomy.shop.ShopGroups.expand(ga);
+		check("remove drops the shop entry", dev.easyeconomy.shop.ShopGroups.removeItem(ga, "g", "minecraft:dirt") == null
+				&& ga.categories.get(0).items.stream().noneMatch(q -> "minecraft:dirt".equals(q.item)) && ga.categories.get(0).items.size() == 2);
+		check("remove missing item refused", dev.easyeconomy.shop.ShopGroups.removeItem(ga, "g", "minecraft:dirt") != null);
+		check("force delete takes the entries along", dev.easyeconomy.shop.ShopGroups.delete(ga, "g", true) == null
+				&& ga.categories.get(0).items.isEmpty() && !ga.groups.containsKey("g"));
+		check("delete missing refused", dev.easyeconomy.shop.ShopGroups.delete(ga, "g", false) != null);
+
 		System.out.println("PASS " + checks + " assertions");
 	}
 
