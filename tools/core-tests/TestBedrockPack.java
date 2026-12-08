@@ -97,7 +97,7 @@ public final class TestBedrockPack {
 		// at the tier art CurrencyMath picks
 		Map<String, Object> itemTexture = obj(BedrockMapping.itemTextureJson(DEFAULTS));
 		Map<String, Object> textureData = cast(itemTexture.get("texture_data"));
-		check("texture count", textureData.size() == 10 + 5);
+		check("texture count", textureData.size() == 16 + 5);
 		check("balance texture", texturePath(textureData, "easyeconomy:gui_balance")
 				.equals("textures/items/gui_balance"));
 		check("coin_100 texture is tier4", texturePath(textureData, "easyeconomy:coin_100")
@@ -164,7 +164,7 @@ public final class TestBedrockPack {
 		check("every bedrock id unique", ids.size() == idCount);
 		check("clamped coin_tier7 present", ids.contains("easyeconomy:coin_tier7"));
 		Map<String, Object> tenTextures = cast(obj(BedrockMapping.itemTextureJson(ten)).get("texture_data"));
-		check("ten-value texture count", tenTextures.size() == 10 + 8);
+		check("ten-value texture count", tenTextures.size() == 16 + 8);
 		check("ten-value tier7 texture", texturePath(tenTextures, "easyeconomy:coin_tier7")
 				.equals("textures/items/coin_tier7"));
 

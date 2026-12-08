@@ -80,7 +80,13 @@ public final class EasyEconomyCommands {
 				.executes(ctx -> info(ctx.getSource(), eco))
 				.then(Commands.literal("reload")
 						.requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
-						.executes(ctx -> reload(ctx.getSource(), eco))));
+						.executes(ctx -> reload(ctx.getSource(), eco)))
+				.then(Commands.literal("config")
+						.requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+						.executes(ctx -> configGui(ctx.getSource())))
+				.then(Commands.literal("settings")
+						.requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+						.executes(ctx -> configGui(ctx.getSource()))));
 	}
 
 	private static ArgumentBuilder<CommandSourceStack, ?> balanceOtherChild(EconomyService eco) {
@@ -509,6 +515,20 @@ public final class EasyEconomyCommands {
 	private static int reload(CommandSourceStack source, EconomyService eco) {
 		EasyEconomyMod.reloadAll();
 		source.sendSuccess(() -> Component.literal("reloaded easyeconomy config"), true);
+		return 1;
+	}
+
+	// /easyeconomy config (alias settings): the in-game admin editor for
+	// config.json. Operator-only, player-only (the console edits the file).
+	private static int configGui(CommandSourceStack source) {
+		ServerPlayer player;
+		try {
+			player = source.getPlayerOrException();
+		} catch (CommandSyntaxException e) {
+			source.sendFailure(Component.literal("the config gui is for in-game operators; edit the file or use /easyeconomy reload from the console"));
+			return 0;
+		}
+		dev.easyeconomy.admin.AdminConfigGui.open(player);
 		return 1;
 	}
 }

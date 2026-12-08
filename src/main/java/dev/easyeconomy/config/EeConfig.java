@@ -30,6 +30,36 @@ public final class EeConfig {
 	public BedrockPack bedrockPack = new BedrockPack();
 	public PackServer packServer = new PackServer();
 
+	// Deep copy for candidate edits: the admin gui mutates a copy, validates
+	// the whole thing, and only then replaces the live values, so a bad
+	// edit never leaves the live config half-changed.
+	public EeConfig copy() {
+		EeConfig c = new EeConfig();
+		c.currencySingular = currencySingular;
+		c.currencyPlural = currencyPlural;
+		c.startingBalance = startingBalance;
+		c.maxBalance = maxBalance;
+		c.minPayAmount = minPayAmount;
+		c.autosaveMinutes = autosaveMinutes;
+		c.currencyBaseItem = currencyBaseItem;
+		c.denominations = denominations == null ? null : java.util.List.copyOf(denominations);
+		c.maxListingsPerPlayer = maxListingsPerPlayer;
+		c.guiTheme = guiTheme;
+		c.guiTitleBadge = guiTitleBadge;
+		c.bedrockPack = new BedrockPack();
+		if (bedrockPack != null) {
+			c.bedrockPack.enabled = bedrockPack.enabled;
+			c.bedrockPack.installIntoGeyser = bedrockPack.installIntoGeyser;
+		}
+		c.packServer = new PackServer();
+		if (packServer != null) {
+			c.packServer.enabled = packServer.enabled;
+			c.packServer.bind = packServer.bind;
+			c.packServer.port = packServer.port;
+		}
+		return c;
+	}
+
 	public static final class BedrockPack {
 		public boolean enabled = true;
 		public boolean installIntoGeyser = true;

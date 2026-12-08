@@ -50,6 +50,13 @@ public final class EasyEconomyMod implements ModInitializer {
 				LOGGER.info("bedrock player joined via geyser: {}", handler.player.getGameProfile().name());
 			}
 		});
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+				dev.easyeconomy.admin.AdminConfigGui.handleDisconnect(handler.player));
+		// the admin config gui's typed values: a pending prompt consumes the
+		// chat message so a config value is never broadcast to other players
+		net.fabricmc.fabric.api.message.v1.ServerMessageEvents.ALLOW_CHAT_MESSAGE.register(
+				(message, sender, params) -> dev.easyeconomy.admin.AdminConfigGui.handleChat(
+						sender, message.decoratedContent().getString()));
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
 			packServer.stop();
 			shop.saveLimits();
@@ -93,6 +100,11 @@ public final class EasyEconomyMod implements ModInitializer {
 	}
 
 	public static void reloadAll() {
+		// flush runtime state first: shop.load() and challenges.load()
+		// re-read their limits/progress from disk, so reloading with unsaved
+		// state would roll it back to the last autosave
+		shop.saveLimits();
+		challenges.saveProgress();
 		economy.reload();
 		shop.load();
 		challenges.load();

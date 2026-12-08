@@ -114,59 +114,21 @@ public final class ConfigManager {
 		dev.easyeconomy.util.AtomicFiles.writeAtomic(target, content);
 	}
 
-	private static final String DEFAULT_CONFIG = """
-		{
-		  // easyeconomy config. lines starting with // are comments.
+	// Registry-backed item check for the admin gui's validation predicate.
+	public static boolean itemExists(String id) {
+		net.minecraft.resources.Identifier parsed = net.minecraft.resources.Identifier.tryParse(id == null ? "" : id);
+		return parsed != null
+				&& net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(parsed) != net.minecraft.world.item.Items.AIR;
+	}
 
-		  // name of the currency in messages, one and many
-		  "currencySingular": "coin",
-		  "currencyPlural": "coins",
+	// Saves a validated candidate as the live config file. The atomic write
+	// means a crash mid-save can never leave a half-written json. Callers
+	// reload (EasyEconomyMod.reloadAll) so the live object is the one
+	// load() re-reads and re-clamps, never the hand-built candidate.
+	public static void save(EeConfig candidate) throws IOException {
+		Files.createDirectories(dir());
+		writeAtomic(file(), ConfigDocument.render(candidate));
+	}
 
-		  // balance a brand new player starts with
-		  "startingBalance": 50,
-
-		  // nobody can ever hold more than this
-		  "maxBalance": 1000000000,
-
-		  // smallest amount /pay accepts
-		  "minPayAmount": 1,
-
-		  // how often balances are written to disk, in minutes
-		  "autosaveMinutes": 5,
-
-		  // vanilla item the coins are built on. must stay an item every
-		  // vanilla client already has, or players get kicked on join.
-		  "currencyBaseItem": "minecraft:paper",
-
-		  // coin denominations, biggest used first. must contain 1.
-		  "denominations": [1, 5, 10, 50, 100],
-
-		  // most listings one player can have open in the player shop
-		  "maxListingsPerPlayer": 10,
-
-		  // skin chest menus with the pack's dark gui theme (custom drawn
-		  // backgrounds, pack icons on menu buttons). enable only when the
-		  // resource pack is enforced in server.properties, or the skin
-		  // glyphs show as boxes for players without the pack. bedrock
-		  // players through geyser always keep the plain look
-		  "guiTheme": false,
-
-		  // legacy alias for guiTheme, kept so existing configs keep working
-		  "guiTitleBadge": false,
-
-		  // built-in resource pack web server. off by default.
-		  // it serves one static pack file at one fixed path
-		  // (/easyeconomy-pack.zip), nothing else, with per-client rate
-		  // limiting. if you turn it on, point resource-pack= in
-		  // server.properties at http://<this-server>:<port>/easyeconomy-pack.zip
-		  // and set resource-pack-sha1 to the hash the mod logs at startup.
-		  // better: host the generated pack (easyeconomy/easyeconomy-pack.zip)
-		  // yourself and put that url in server.properties, then leave this off.
-		  "packServer": {
-		    "enabled": false,
-		    "bind": "127.0.0.1",
-		    "port": 8180
-		  }
-		}
-		""";
+	private static final String DEFAULT_CONFIG = ConfigDocument.DEFAULT_TEXT;
 }

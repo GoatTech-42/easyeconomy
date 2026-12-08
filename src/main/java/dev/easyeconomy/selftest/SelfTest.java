@@ -54,6 +54,7 @@ public final class SelfTest {
 	private static MinecraftServer server;
 	private static ServerPlayer a;
 	private static ServerPlayer b;
+	private static ServerPlayer opPlayer;
 	private static final Map<Integer, Runnable> stages = new TreeMap<>();
 
 	private SelfTest() {
@@ -1170,6 +1171,181 @@ public final class SelfTest {
 				}
 			} catch (Exception e) {
 				check("pack readable " + e, false);
+			}
+		});
+		// ---- admin config gui ----
+		stages.put(112, () -> {
+			// permission gating: non-ops get nothing, by command or directly
+			var beforeA = a.containerMenu;
+			as(a, "easyeconomy config");
+			check("non-op command opens no gui", a.containerMenu == beforeA);
+			dev.easyeconomy.admin.AdminConfigGui.open(a);
+			check("non-op direct open refused", a.containerMenu == beforeA);
+			check("no chat prompt pending for a refused open",
+					dev.easyeconomy.admin.AdminConfigGui.handleChat(a, "credit"));
+			opPlayer = fakePlayer("itest_op");
+			server.getPlayerList().op(new net.minecraft.server.players.NameAndId(opPlayer.getGameProfile()));
+			check("opped player passes the gate", dev.easyeconomy.admin.AdminConfigGui.allowed(opPlayer));
+			as(opPlayer, "easyeconomy config");
+			check("op command opens the config gui",
+					opPlayer.containerMenu instanceof net.minecraft.world.inventory.ChestMenu
+						&& ((net.minecraft.world.inventory.ChestMenu) opPlayer.containerMenu).getContainer().getContainerSize() == 54);
+			check("first field is the currency name", slotName(opPlayer, 0).equals("Currency name (one)"));
+			check("a number field shows", slotName(opPlayer, 4).equals("Starting balance"));
+			check("the theme toggle shows", slotName(opPlayer, 9).equals("Dark pack menus"));
+			opPlayer.closeContainer();
+			// the /easyeconomy settings alias opens the same gui
+			as(opPlayer, "easyeconomy settings");
+			check("settings alias opens the config gui",
+					opPlayer.containerMenu instanceof net.minecraft.world.inventory.ChestMenu);
+			opPlayer.closeContainer();
+		});
+		stages.put(113, () -> {
+			// toggles: flip guiTheme, check live value + file, flip back
+			try {
+				java.nio.file.Path file = dev.easyeconomy.config.ConfigManager.file();
+				boolean before = dev.easyeconomy.config.ConfigManager.get().guiTheme;
+				dev.easyeconomy.admin.AdminConfigGui.open(opPlayer);
+				click(opPlayer, 9, ContainerInput.PICKUP);
+				check("toggle applies live", dev.easyeconomy.config.ConfigManager.get().guiTheme == !before);
+				check("toggle keeps the gui open", opPlayer.containerMenu instanceof net.minecraft.world.inventory.ChestMenu);
+				String json = Files.readString(file);
+				check("toggle written to the file", json.contains("\"guiTheme\": " + !before));
+				check("file keeps the comments", json.contains("// easyeconomy config"));
+				click(opPlayer, 9, ContainerInput.PICKUP);
+				check("toggle flips back", dev.easyeconomy.config.ConfigManager.get().guiTheme == before);
+				check("file flipped back", Files.readString(file).contains("\"guiTheme\": " + before + ","));
+				opPlayer.closeContainer();
+			} catch (Exception e) {
+				throw new IllegalStateException("config toggle stage failed", e);
+			}
+		});
+		stages.put(114, () -> {
+			// number editor: saturation at both bounds, confirm applies,
+			// back cancels
+			try {
+				long before = dev.easyeconomy.config.ConfigManager.get().autosaveMinutes;
+				dev.easyeconomy.admin.AdminConfigGui.open(opPlayer);
+				click(opPlayer, 7, ContainerInput.PICKUP); // autosave minutes
+				check("editor opened on the field", slotName(opPlayer, 13).startsWith("Autosave minutes: "));
+				click(opPlayer, 26, ContainerInput.PICKUP); // +1M
+				check("stepper saturates at the ceiling", slotName(opPlayer, 13).equals("Autosave minutes: 1440"));
+				click(opPlayer, 18, ContainerInput.PICKUP); // -1M
+				check("stepper saturates at the floor", slotName(opPlayer, 13).equals("Autosave minutes: 1"));
+				click(opPlayer, 15, ContainerInput.PICKUP); // +10
+				check("stepping up from the floor", slotName(opPlayer, 13).equals("Autosave minutes: 11"));
+				click(opPlayer, 32, ContainerInput.PICKUP); // confirm
+				check("confirm applies live", dev.easyeconomy.config.ConfigManager.get().autosaveMinutes == 11);
+				check("confirm lands back on the config gui",
+						slotName(opPlayer, 0).equals("Currency name (one)"));
+				check("confirm wrote the file",
+						Files.readString(dev.easyeconomy.config.ConfigManager.file()).contains("\"autosaveMinutes\": 11,"));
+				// back cancels: dial a value, leave with back, nothing changes
+				click(opPlayer, 7, ContainerInput.PICKUP);
+				click(opPlayer, 16, ContainerInput.PICKUP); // +100 -> 111 dialed
+				check("dialed but unconfirmed", slotName(opPlayer, 13).equals("Autosave minutes: 111"));
+				click(opPlayer, 30, ContainerInput.PICKUP); // back
+				check("back leaves the value alone", dev.easyeconomy.config.ConfigManager.get().autosaveMinutes == 11);
+				check("back returns to the config gui", slotName(opPlayer, 0).equals("Currency name (one)"));
+				// restore
+				click(opPlayer, 7, ContainerInput.PICKUP);
+				for (int i = 0; i < 6; i++) {
+					click(opPlayer, 12, ContainerInput.PICKUP); // -1 from 11 to 5
+				}
+				click(opPlayer, 32, ContainerInput.PICKUP);
+				check("autosave restored", dev.easyeconomy.config.ConfigManager.get().autosaveMinutes == before);
+				opPlayer.closeContainer();
+			} catch (Exception e) {
+				throw new IllegalStateException("config number stage failed", e);
+			}
+		});
+		stages.put(115, () -> {
+			// chat-typed values: valid applies, invalid refuses, cancel cancels
+			try {
+				java.nio.file.Path file = dev.easyeconomy.config.ConfigManager.file();
+				String beforeBytes = Files.readString(file);
+				dev.easyeconomy.admin.AdminConfigGui.open(opPlayer);
+				click(opPlayer, 0, ContainerInput.PICKUP); // currency name (one)
+				check("text field closes the gui for chat",
+						!(opPlayer.containerMenu instanceof net.minecraft.world.inventory.ChestMenu));
+				check("typed value consumed, not broadcast",
+						!dev.easyeconomy.admin.AdminConfigGui.handleChat(opPlayer, "credit"));
+				check("chat value applied", dev.easyeconomy.config.ConfigManager.get().currencySingular.equals("credit"));
+				check("format uses the new name", EasyEconomyMod.economy().format(1).equals("1 credit"));
+				check("chat value in the file", Files.readString(file).contains("\"currencySingular\": \"credit\","));
+				check("gui reopened after the edit", slotName(opPlayer, 0).equals("Currency name (one)"));
+				// invalid item id: refused, value and file untouched
+				click(opPlayer, 2, ContainerInput.PICKUP); // coin base item
+				check("bad item id refused",
+						!dev.easyeconomy.admin.AdminConfigGui.handleChat(opPlayer, "minecraft:not_a_real_item")
+								&& dev.easyeconomy.config.ConfigManager.get().currencyBaseItem.equals("minecraft:paper"));
+				check("refused edit never touches the file", Files.readString(file).equals(beforeBytes.replace(
+						"\"currencySingular\": \"coin\"", "\"currencySingular\": \"credit\"")));
+				// cancel keeps everything
+				click(opPlayer, 2, ContainerInput.PICKUP);
+				dev.easyeconomy.admin.AdminConfigGui.handleChat(opPlayer, "cancel");
+				check("cancel keeps the value", dev.easyeconomy.config.ConfigManager.get().currencyBaseItem.equals("minecraft:paper"));
+				// denominations: valid applies, junk and missing-1 refuse
+				click(opPlayer, 3, ContainerInput.PICKUP);
+				check("denominations applied",
+						!dev.easyeconomy.admin.AdminConfigGui.handleChat(opPlayer, "1 5 20")
+								&& dev.easyeconomy.config.ConfigManager.get().denominations.equals(java.util.List.of(1L, 5L, 20L)));
+				click(opPlayer, 3, ContainerInput.PICKUP);
+				dev.easyeconomy.admin.AdminConfigGui.handleChat(opPlayer, "5 10 20");
+				check("denominations without 1 refused",
+						dev.easyeconomy.config.ConfigManager.get().denominations.equals(java.util.List.of(1L, 5L, 20L)));
+				dev.easyeconomy.admin.AdminConfigGui.handleChat(opPlayer, "1 5 fish");
+				check("denominations junk refused",
+						dev.easyeconomy.config.ConfigManager.get().denominations.equals(java.util.List.of(1L, 5L, 20L)));
+				click(opPlayer, 3, ContainerInput.PICKUP);
+				dev.easyeconomy.admin.AdminConfigGui.handleChat(opPlayer, "1 5 10 50 100");
+				check("denominations restored",
+						dev.easyeconomy.config.ConfigManager.get().denominations.equals(java.util.List.of(1L, 5L, 10L, 50L, 100L)));
+				// restore the name
+				click(opPlayer, 0, ContainerInput.PICKUP);
+				dev.easyeconomy.admin.AdminConfigGui.handleChat(opPlayer, "coin");
+				check("currency name restored", dev.easyeconomy.config.ConfigManager.get().currencySingular.equals("coin"));
+				opPlayer.closeContainer();
+			} catch (Exception e) {
+				throw new IllegalStateException("config chat stage failed", e);
+			}
+		});
+		stages.put(116, () -> {
+			// cross-field bounds and the deop cutoff
+			try {
+				dev.easyeconomy.admin.AdminConfigGui.open(opPlayer);
+				click(opPlayer, 5, ContainerInput.PICKUP); // max balance
+				click(opPlayer, 18, ContainerInput.PICKUP); // -1M
+				check("maxBalance dials down without wrapping",
+						slotName(opPlayer, 13).equals("Max balance: 999000000"));
+				// the floor itself (>= startingBalance and minPayAmount) is the
+				// same clamp the autosave floor/ceiling checks above exercise,
+				// with the bound derived in ConfigRules.minFor (core-tested)
+				click(opPlayer, 30, ContainerInput.PICKUP); // back, no change
+				check("maxBalance unchanged after back",
+						dev.easyeconomy.config.ConfigManager.get().maxBalance == 1_000_000_000L);
+				opPlayer.closeContainer();
+				// the file on disk reloads clean and keeps every restored value
+				dev.easyeconomy.config.ConfigManager.load();
+				check("file round-trips through load",
+						dev.easyeconomy.config.ConfigManager.get().currencySingular.equals("coin")
+								&& dev.easyeconomy.config.ConfigManager.get().autosaveMinutes == 5
+								&& dev.easyeconomy.config.ConfigManager.get().maxBalance == 1_000_000_000L);
+				// deop: every path closes, including a prompt left pending
+				dev.easyeconomy.admin.AdminConfigGui.open(opPlayer);
+				click(opPlayer, 0, ContainerInput.PICKUP); // prompt pending
+				server.getPlayerList().deop(new net.minecraft.server.players.NameAndId(opPlayer.getGameProfile()));
+				check("deopped player fails the gate", !dev.easyeconomy.admin.AdminConfigGui.allowed(opPlayer));
+				check("deopped typed value refused and not applied",
+						!dev.easyeconomy.admin.AdminConfigGui.handleChat(opPlayer, "credit")
+								&& dev.easyeconomy.config.ConfigManager.get().currencySingular.equals("coin"));
+				var before = opPlayer.containerMenu;
+				as(opPlayer, "easyeconomy config");
+				check("deopped command opens nothing", opPlayer.containerMenu == before);
+				dev.easyeconomy.admin.AdminConfigGui.open(opPlayer);
+				check("deopped direct open refused", opPlayer.containerMenu == before);
+			} catch (Exception e) {
+				throw new IllegalStateException("config bounds stage failed", e);
 			}
 		});
 		stages.put(109, () -> {
