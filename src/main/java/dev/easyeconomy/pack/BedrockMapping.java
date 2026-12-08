@@ -40,7 +40,11 @@ public final class BedrockMapping {
 			new GuiIcon("minecraft:arrow", "nav_next", "gui_nav_next", "Next Page"),
 			new GuiIcon("minecraft:chest", "listings_all", "gui_listings_all", "All Listings"),
 			new GuiIcon("minecraft:ender_chest", "listings_mine", "gui_listings_mine", "My Listings"),
-			new GuiIcon("minecraft:gold_nugget", "balance", "gui_balance", "Balance"));
+			new GuiIcon("minecraft:gold_nugget", "balance", "gui_balance", "Balance"),
+			new GuiIcon("minecraft:name_tag", "sell", "gui_sell", "List an Item"),
+			new GuiIcon("minecraft:arrow", "plus", "gui_plus", "Raise Price"),
+			new GuiIcon("minecraft:arrow", "minus", "gui_minus", "Lower Price"),
+			new GuiIcon("minecraft:lime_dye", "confirm", "gui_confirm", "Confirm"));
 
 	// Texture stems the mcpack carries under textures/items/ for the menu
 	// buttons (gui_back.png and friends).

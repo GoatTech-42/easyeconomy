@@ -73,8 +73,10 @@ challenges in `config/easyeconomy/challenges.json`.
 - `/challenges` - open the challenges gui
 - `/withdraw <amount>` - turn balance into currency items
 - `/deposit [all]` - turn currency items in hand (or inventory) into balance
-- `/playershop` (alias `/ps`) - browse and buy player listings
-- `/ps sell <price>` - list the item in your hand for sale
+- `/playershop` (alias `/ps`) - browse and buy player listings, or list an item straight from the gui:
+  hold it in your main hand, click "List an Item", dial a price with the arrow buttons, confirm.
+  "My Listings" cancels your own listings and takes the item back
+- `/ps sell <price>` - list the item in your hand for sale at an exact price
 - `/eco give|take|set <player> <amount>` - admin balance control
 - `/easyeconomy reload` - reload configs
 

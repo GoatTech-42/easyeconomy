@@ -1019,6 +1019,140 @@ public final class SelfTest {
 			console("eco set itest_a " + aBefore);
 			b.closeContainer();
 		});
+		stages.put(107, () -> {
+			// gui listing happy path: hold an item, dial a price, confirm. The
+			// listing goes through the same journaled escrow as /ps sell.
+			var ps = EasyEconomyMod.playerShop();
+			EconomyService eco = EasyEconomyMod.economy();
+			a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.EMERALD, 12));
+			PlayerShopGui.open(a, ps, eco);
+			check("sell button present", slotName(a, 50).equals("List an Item"));
+			click(a, 50, ContainerInput.PICKUP); // List an Item
+			check("sell gui is a 4-row chest", a.containerMenu.slots.size() - 36 == 36);
+			check("sell gui shows the held stack",
+					a.containerMenu.slots.get(4).getItem().is(Items.EMERALD)
+							&& a.containerMenu.slots.get(4).getItem().getCount() == 12);
+			check("price starts at 1", slotName(a, 13).equals("Price: " + eco.format(1)));
+			click(a, 15, ContainerInput.PICKUP); // +10
+			click(a, 15, ContainerInput.PICKUP); // +10
+			click(a, 14, ContainerInput.PICKUP); // +1
+			click(a, 14, ContainerInput.PICKUP); // +1 -> 23
+			check("steppers dialed the price", slotName(a, 13).equals("Price: " + eco.format(23)));
+			check("confirm names the price", slotName(a, 32).equals("List for " + eco.format(23)));
+			click(a, 32, ContainerInput.PICKUP); // confirm
+			check("gui listing created", ps.all().size() == 1);
+			check("gui listing price", ps.all().get(0).price == 23);
+			check("gui listing escrowed the hand", a.getMainHandItem().isEmpty());
+			check("confirm lands on my listings", slotName(a, 49).equals("Back to All Listings"));
+			click(a, 0, ContainerInput.PICKUP); // cancel it from my listings
+			check("gui listing cancelled", ps.all().isEmpty());
+			check("gui listed item returned", countItem(a, Items.EMERALD) == 12);
+			a.closeContainer();
+			// back returns to the view the seller came from without listing
+			PlayerShopGui.open(a, ps, eco);
+			click(a, 49, ContainerInput.PICKUP); // my listings
+			a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.EMERALD, 12));
+			click(a, 50, ContainerInput.PICKUP);
+			click(a, 30, ContainerInput.PICKUP); // back
+			check("back returns to my listings", slotName(a, 49).equals("Back to All Listings"));
+			check("back listed nothing", ps.all().isEmpty());
+			check("back kept the held item", a.getMainHandItem().is(Items.EMERALD));
+			a.closeContainer();
+			// clean up the emeralds
+			for (int i = 0; i < a.getInventory().getContainerSize(); i++) {
+				if (a.getInventory().getItem(i).is(Items.EMERALD)) {
+					a.getInventory().setItem(i, ItemStack.EMPTY);
+				}
+			}
+		});
+		stages.put(108, () -> {
+			// gui listing guards: price saturation, hand-change repaint, empty
+			// hand, currency refusal
+			var ps = EasyEconomyMod.playerShop();
+			EconomyService eco = EasyEconomyMod.economy();
+			long max = eco.core().maxBalance();
+
+			// the steppers saturate: never below 1, never above max balance
+			a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_INGOT, 5));
+			PlayerShopGui.open(a, ps, eco);
+			click(a, 50, ContainerInput.PICKUP);
+			click(a, 18, ContainerInput.PICKUP); // -1M from 1
+			check("price floors at 1", slotName(a, 13).equals("Price: " + eco.format(1)));
+			int clicks = (int) Math.min(5_000, max / 1_000_000 + 10);
+			for (int i = 0; i < clicks; i++) {
+				click(a, 26, ContainerInput.PICKUP); // +1M
+			}
+			long expected = Math.min(max, 1 + clicks * 1_000_000L);
+			check("price saturates at max balance", slotName(a, 13).equals("Price: " + eco.format(expected)));
+			click(a, 26, ContainerInput.PICKUP); // one more past the cap
+			check("price never exceeds max balance", slotName(a, 13).equals("Price: " + eco.format(expected)));
+			click(a, 32, ContainerInput.PICKUP); // confirm at the cap
+			check("max-price listing created", ps.all().size() == 1 && ps.all().get(0).price == expected);
+			check("max-price listing escrowed the hand", a.getMainHandItem().isEmpty());
+			click(a, 0, ContainerInput.PICKUP); // cancel from my listings
+			check("max-price listing cancelled", ps.all().isEmpty() && countItem(a, Items.IRON_INGOT) == 5);
+			a.closeContainer();
+
+			// hand changed while the picker is open: confirm repaints instead
+			// of listing a stack the seller was not looking at
+			a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.GOLD_INGOT, 3));
+			PlayerShopGui.open(a, ps, eco);
+			click(a, 50, ContainerInput.PICKUP);
+			check("picker shows the gold", a.containerMenu.slots.get(4).getItem().is(Items.GOLD_INGOT));
+			// a hotbar swap inside the player rows swaps the main-hand stack
+			a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.COPPER_INGOT, 7));
+			click(a, 32, ContainerInput.PICKUP); // confirm
+			check("changed hand lists nothing", ps.all().isEmpty());
+			check("changed hand keeps the item",
+					a.getMainHandItem().is(Items.COPPER_INGOT) && a.getMainHandItem().getCount() == 7);
+			check("picker repainted to the new stack",
+					a.containerMenu.slots.get(4).getItem().is(Items.COPPER_INGOT)
+							&& a.containerMenu.slots.get(4).getItem().getCount() == 7);
+			click(a, 15, ContainerInput.PICKUP); // +10 -> 11
+			click(a, 32, ContainerInput.PICKUP); // confirm the refreshed display
+			check("refreshed confirm lists the new stack", ps.all().size() == 1 && ps.all().get(0).price == 11);
+			check("refreshed confirm escrowed the hand", a.getMainHandItem().isEmpty());
+			click(a, 0, ContainerInput.PICKUP); // cancel from my listings
+			check("guard test listing cleaned up", ps.all().isEmpty() && countItem(a, Items.COPPER_INGOT) == 7);
+			a.closeContainer();
+
+			// clean up the guard-test items; the cancel delivery may have put
+			// the copper into the main hand, so clear it explicitly
+			for (int i = 0; i < a.getInventory().getContainerSize(); i++) {
+				ItemStack s = a.getInventory().getItem(i);
+				if (s.is(Items.IRON_INGOT) || s.is(Items.GOLD_INGOT) || s.is(Items.COPPER_INGOT)) {
+					a.getInventory().setItem(i, ItemStack.EMPTY);
+				}
+			}
+			a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+
+			// empty hand: confirm lists nothing and eats nothing
+			PlayerShopGui.open(a, ps, eco);
+			click(a, 50, ContainerInput.PICKUP);
+			check("empty hand shows the placeholder", slotName(a, 4).equals("No Item Held"));
+			click(a, 32, ContainerInput.PICKUP);
+			check("empty hand lists nothing", ps.all().isEmpty());
+
+			// currency: a coin in hand is refused, never eaten, no money moves
+			as(a, "withdraw 5");
+			for (int i = 0; i < a.getInventory().getContainerSize(); i++) {
+				ItemStack s = a.getInventory().getItem(i);
+				if (CurrencyItems.denominationOf(s) > 0) {
+					a.getInventory().setItem(i, ItemStack.EMPTY);
+					a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, s);
+					break;
+				}
+			}
+			long balBefore = bal(a);
+			click(a, 4, ContainerInput.PICKUP); // refresh the capture to the coin
+			click(a, 32, ContainerInput.PICKUP);
+			check("coin listing refused", ps.all().isEmpty());
+			check("coin not eaten", CurrencyItems.denominationOf(a.getMainHandItem()) > 0);
+			check("coin listing moved no money", bal(a) == balBefore);
+			a.closeContainer();
+			as(a, "deposit");
+			check("test coin re-deposited", a.getMainHandItem().isEmpty());
+		});
 		stages.put(110, () -> b.awardStat(Stats.ENTITY_KILLED.get(EntityTypes.ZOMBIE), 100));
 		stages.put(145, () -> {
 			ChallengeService challenges = EasyEconomyMod.challenges();

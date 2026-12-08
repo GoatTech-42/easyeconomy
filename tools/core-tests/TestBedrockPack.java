@@ -22,22 +22,28 @@ public final class TestBedrockPack {
 		check("mapping format_version 2", num(mapping.get("format_version")) == 2);
 		Map<String, Object> items = cast(mapping.get("items"));
 
-		// the six menu buttons sit on the carriers the menu code uses
+		// the menu buttons sit on the carriers the menu code uses
 		check("arrow carrier present", items.containsKey("minecraft:arrow"));
 		check("chest carrier present", items.containsKey("minecraft:chest"));
 		check("ender chest carrier present", items.containsKey("minecraft:ender_chest"));
 		check("gold nugget carrier present", items.containsKey("minecraft:gold_nugget"));
 		List<Object> arrows = list(items.get("minecraft:arrow"));
-		check("three arrow button definitions", arrows.size() == 3);
+		check("five arrow button definitions", arrows.size() == 5);
 		check("back model", str(cast(arrows.get(0)).get("model")).equals("easyeconomy:gui/back"));
 		check("nav_prev model", str(cast(arrows.get(1)).get("model")).equals("easyeconomy:gui/nav_prev"));
 		check("nav_next model", str(cast(arrows.get(2)).get("model")).equals("easyeconomy:gui/nav_next"));
+		check("plus model", str(cast(arrows.get(3)).get("model")).equals("easyeconomy:gui/plus"));
+		check("minus model", str(cast(arrows.get(4)).get("model")).equals("easyeconomy:gui/minus"));
 		check("listings_all carrier",
 				str(cast(list(items.get("minecraft:chest")).get(0)).get("model")).equals("easyeconomy:gui/listings_all"));
 		check("listings_mine carrier",
 				str(cast(list(items.get("minecraft:ender_chest")).get(0)).get("model")).equals("easyeconomy:gui/listings_mine"));
 		check("balance carrier",
 				str(cast(list(items.get("minecraft:gold_nugget")).get(0)).get("model")).equals("easyeconomy:gui/balance"));
+		check("sell carrier",
+				str(cast(list(items.get("minecraft:name_tag")).get(0)).get("model")).equals("easyeconomy:gui/sell"));
+		check("confirm carrier",
+				str(cast(list(items.get("minecraft:lime_dye")).get(0)).get("model")).equals("easyeconomy:gui/confirm"));
 
 		// coins ride the resolved currency base item, one definition per
 		// configured denomination, named like the java item_model
@@ -85,13 +91,13 @@ public final class TestBedrockPack {
 		Map<String, Object> merged = obj(BedrockMapping.mappingJson("minecraft:arrow", DEFAULTS, "coin", "coins"));
 		Map<String, Object> mergedItems = cast(merged.get("items"));
 		check("merged carrier has no paper entry", !mergedItems.containsKey("minecraft:paper"));
-		check("merged arrow holds buttons and coins", list(mergedItems.get("minecraft:arrow")).size() == 3 + 5);
+		check("merged arrow holds buttons and coins", list(mergedItems.get("minecraft:arrow")).size() == 5 + 5);
 
 		// item_texture.json: one shorthand per mapped identifier, pointing
 		// at the tier art CurrencyMath picks
 		Map<String, Object> itemTexture = obj(BedrockMapping.itemTextureJson(DEFAULTS));
 		Map<String, Object> textureData = cast(itemTexture.get("texture_data"));
-		check("texture count", textureData.size() == 6 + 5);
+		check("texture count", textureData.size() == 10 + 5);
 		check("balance texture", texturePath(textureData, "easyeconomy:gui_balance")
 				.equals("textures/items/gui_balance"));
 		check("coin_100 texture is tier4", texturePath(textureData, "easyeconomy:coin_100")
@@ -158,7 +164,7 @@ public final class TestBedrockPack {
 		check("every bedrock id unique", ids.size() == idCount);
 		check("clamped coin_tier7 present", ids.contains("easyeconomy:coin_tier7"));
 		Map<String, Object> tenTextures = cast(obj(BedrockMapping.itemTextureJson(ten)).get("texture_data"));
-		check("ten-value texture count", tenTextures.size() == 6 + 8);
+		check("ten-value texture count", tenTextures.size() == 10 + 8);
 		check("ten-value tier7 texture", texturePath(tenTextures, "easyeconomy:coin_tier7")
 				.equals("textures/items/coin_tier7"));
 

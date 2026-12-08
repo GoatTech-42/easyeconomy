@@ -15,12 +15,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 // /playershop: browse everyone's listings, buy with a click. The "my
-// listings" view lets a seller cancel and take the item back.
+// listings" view lets a seller cancel and take the item back, and the
+// sell button opens the price-picker gui (SellItemGui) so an item can be
+// listed without a command.
 public final class PlayerShopGui extends MenuGui {
 	private static final int CONTENT = 45;
 	private static final int PREV = 45;
 	private static final int NEXT = 53;
 	private static final int TOGGLE = 49;
+	private static final int SELL = 50;
 
 	private final PlayerShopService service;
 	private final EconomyService economy;
@@ -39,6 +42,13 @@ public final class PlayerShopGui extends MenuGui {
 
 	public static void open(ServerPlayer player, PlayerShopService service, EconomyService economy) {
 		new PlayerShopGui(player, service, economy, false, 0).open();
+	}
+
+	// Re-entry point for the sell gui: back returns to the view the seller
+	// came from, a fresh listing lands on my listings page 0.
+	public static void open(ServerPlayer player, PlayerShopService service, EconomyService economy,
+			boolean mineOnly, int page) {
+		new PlayerShopGui(player, service, economy, mineOnly, page).open();
 	}
 
 	@Override
@@ -79,6 +89,9 @@ public final class PlayerShopGui extends MenuGui {
 				mineOnly ? "listings_all" : "listings_mine",
 				mineOnly ? "Back to All Listings" : "My Listings",
 				List.of(mineOnly ? "" : "Click to manage your listings.")));
+		set(SELL, display(Items.NAME_TAG, "sell", "List an Item",
+				List.of("Hold an item in your main hand,",
+						"click here to set its price.")));
 	}
 
 	private ItemStack button(Listing listing) {
@@ -110,6 +123,10 @@ public final class PlayerShopGui extends MenuGui {
 		}
 		if (slot == TOGGLE) {
 			new PlayerShopGui(player, service, economy, !mineOnly, 0).open();
+			return;
+		}
+		if (slot == SELL) {
+			SellItemGui.open(player, service, economy, mineOnly, page);
 			return;
 		}
 		int index = page * CONTENT + slot;
