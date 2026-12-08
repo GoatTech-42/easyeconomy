@@ -1,6 +1,6 @@
 # easyeconomy
 
-a server-side fabric economy mod for minecraft 26.3. geyser friendly by design (see below).
+a server-side fabric economy mod for minecraft 26.4. geyser friendly by design (see below).
 
 - player balances with /balance, /pay and admin /eco
 - physical currency items with a small built-in resource pack. coins are
@@ -63,6 +63,8 @@ the mod behaves identically and simply skips that log line.
 drop the jar into `mods/` next to fabric api, start the server once, then edit
 `config/easyeconomy/config.json`. shop items live in `config/easyeconomy/shop.json`,
 challenges in `config/easyeconomy/challenges.json`.
+
+to sell a set of items as one entry, list them under `groups` in `shop.json` and use a `group` entry instead of an `item`. the generated file has an example.
 
 ## commands
 
