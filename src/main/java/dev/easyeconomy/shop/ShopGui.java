@@ -23,10 +23,12 @@ public final class ShopGui extends MenuGui {
 	private final ShopConfig.Category category;
 
 	private ShopGui(ServerPlayer player, ShopService shop, EconomyService economy, ShopConfig.Category category) {
-		// +1 in the item view reserves the back slot, so a full page of
-		// items never hides it and every displayed slot is clickable. the
-		// root view also reserves one slot, for the balance readout
-		super(player, rowsFor(category == null ? shop.config().categories.size() + 1 : category.items.size() + 1));
+		// always the full 6-row chest: players asked for the bigger gui, and
+		// the full tray leaves room for categories and entries to grow. the
+		// last slot stays reserved - back in the item view, balance at the
+		// root - so a full page never hides it and every displayed slot is
+		// clickable.
+		super(player, 6);
 		this.shop = shop;
 		this.economy = economy;
 		this.category = category;
@@ -35,10 +37,6 @@ public final class ShopGui extends MenuGui {
 
 	public static void openRoot(ServerPlayer player, ShopService shop, EconomyService economy) {
 		new ShopGui(player, shop, economy, null).open();
-	}
-
-	private static int rowsFor(int entries) {
-		return Math.min(6, 1 + (Math.max(1, entries) + 8) / 9);
 	}
 
 	@Override

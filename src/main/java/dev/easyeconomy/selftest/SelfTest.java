@@ -921,7 +921,11 @@ public final class SelfTest {
 				check("balance click stays on the root menu",
 						a.containerMenu.slots.size() - 36 == 54 && slotName(a, last).equals("Balance"));
 				click(a, 0, ContainerInput.PICKUP);
-				check("category slot still opens its category", a.containerMenu.slots.size() - 36 != 54);
+				// the views are both 6-row chests now, so the category view is
+				// told from the root by its back button in the last slot
+				check("category slot still opens its category",
+						a.containerMenu.slots.size() - 36 == 54
+								&& slotName(a, a.containerMenu.slots.size() - 36 - 1).equals("Back"));
 			} finally {
 				setShopConfig(shop, original);
 				a.closeContainer();
@@ -1152,6 +1156,17 @@ public final class SelfTest {
 			a.closeContainer();
 			as(a, "deposit");
 			check("test coin re-deposited", a.getMainHandItem().isEmpty());
+		});
+		stages.put(109, () -> {
+			// /shop always uses the full 6-row chest, in the root and in a
+			// category view (players asked for the bigger gui)
+			ShopGui.openRoot(a, EasyEconomyMod.shop(), EasyEconomyMod.economy());
+			var root = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+			check("shop root is a 6-row chest", root.getContainer().getContainerSize() == 54);
+			click(a, 0, ContainerInput.PICKUP); // open the first category
+			var cat = (net.minecraft.world.inventory.ChestMenu) a.containerMenu;
+			check("shop category is a 6-row chest", cat.getContainer().getContainerSize() == 54);
+			a.closeContainer();
 		});
 		stages.put(110, () -> b.awardStat(Stats.ENTITY_KILLED.get(EntityTypes.ZOMBIE), 100));
 		stages.put(145, () -> {
