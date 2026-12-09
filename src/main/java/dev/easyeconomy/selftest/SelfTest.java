@@ -275,15 +275,34 @@ public final class SelfTest {
 				ShopGui.openRoot(a, shop, eco);
 				click(a, 0, ContainerInput.PICKUP); // Gear category
 				var menu = a.containerMenu;
-				String n0 = menu.getSlot(0).getItem().getHoverName().getString();
-				String n2 = menu.getSlot(2).getItem().getHoverName().getString();
-				check("menu shows readable names", n0.equals("Iron Sword") && n2.equals("Netherite Ingot"));
-				check("no raw ids in menu names", !n0.contains("_") && !n2.contains("_"));
+				// the whole group shows as ONE icon named after the group
+				check("group shows as one icon", slotName(a, 0).equals("iron gear") && menu.getSlot(1).getItem().isEmpty());
+				check("group icon uses a member item", menu.getSlot(0).getItem().is(Items.IRON_SWORD));
 				console("eco give itest_a 100");
 				long balMid = bal(a);
+				// selling through the group icon: any member, the stack on the cursor
+				menu.setCarried(new ItemStack(Items.NETHERITE_INGOT, 2));
+				click(a, 0, ContainerInput.PICKUP);
+				check("group icon sells any member at the group price", bal(a) == balMid + 6 && a.containerMenu.getCarried().isEmpty());
+				balMid = bal(a);
+				menu = a.containerMenu;
+				menu.setCarried(new ItemStack(Items.DIAMOND, 1));
+				click(a, 0, ContainerInput.PICKUP);
+				check("group icon refuses a non-member", bal(a) == balMid && !a.containerMenu.getCarried().isEmpty());
+				a.containerMenu.setCarried(ItemStack.EMPTY);
+				// buying: an empty click opens the members, then buy one
+				click(a, 0, ContainerInput.PICKUP);
+				menu = a.containerMenu;
+				String n0 = menu.getSlot(0).getItem().getHoverName().getString();
+				String n2 = menu.getSlot(2).getItem().getHoverName().getString();
+				check("member page shows readable names", n0.equals("Iron Sword") && n2.equals("Netherite Ingot"));
+				check("no raw ids in menu names", !n0.contains("_") && !n2.contains("_"));
 				click(a, 1, ContainerInput.PICKUP); // iron pickaxe @7
 				check("group member buy debits", bal(a) == balMid - 7);
 				check("group member buy delivers", countItem(a, Items.IRON_PICKAXE) == 1);
+				// back from the member page returns to the category, not the root
+				click(a, 53, ContainerInput.PICKUP);
+				check("back goes to the category", slotName(a, 0).equals("iron gear"));
 				a.closeContainer();
 				java.nio.file.Files.writeString(file, "{}");
 				shop.save(shop.config());

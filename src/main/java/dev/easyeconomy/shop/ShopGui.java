@@ -21,8 +21,42 @@ public final class ShopGui extends MenuGui {
 	private final ShopService shop;
 	private final EconomyService economy;
 	private final ShopConfig.Category category;
+	// when this page lists the members of one group, the category page to go back to
+	private final ShopConfig.Category backTo;
+	// what the page shows, one per slot: a plain entry, or one icon for a whole group
+	private final List<Slot> view = new ArrayList<>();
+
+	// group != null: one icon standing for every member of that group in the category
+	public record Slot(ShopConfig.Entry entry, String group, List<ShopConfig.Entry> members) {
+	}
+
+	// Folds the entries that came from one group into a single slot, placed
+	// where the group's first member is. Entries not from a group stay as is.
+	public static List<Slot> slotsOf(ShopConfig.Category cat) {
+		List<Slot> out = new ArrayList<>();
+		java.util.Map<String, Slot> byGroup = new java.util.HashMap<>();
+		for (ShopConfig.Entry e : cat.items) {
+			if (e.fromGroup == null) {
+				out.add(new Slot(e, null, null));
+				continue;
+			}
+			Slot g = byGroup.get(e.fromGroup);
+			if (g == null) {
+				g = new Slot(e, e.fromGroup, new ArrayList<>());
+				byGroup.put(e.fromGroup, g);
+				out.add(g);
+			}
+			g.members().add(e);
+		}
+		return out;
+	}
 
 	private ShopGui(ServerPlayer player, ShopService shop, EconomyService economy, ShopConfig.Category category) {
+		this(player, shop, economy, category, null);
+	}
+
+	private ShopGui(ServerPlayer player, ShopService shop, EconomyService economy, ShopConfig.Category category,
+			ShopConfig.Category backTo) {
 		// always the full 6-row chest: players asked for the bigger gui, and
 		// the full tray leaves room for categories and entries to grow. the
 		// last slot stays reserved - back in the item view, balance at the
@@ -32,6 +66,11 @@ public final class ShopGui extends MenuGui {
 		this.shop = shop;
 		this.economy = economy;
 		this.category = category;
+		this.backTo = backTo;
+		if (category != null) {
+			// a group's own member page lists its items plainly
+			view.addAll(backTo != null ? plain(category) : slotsOf(category));
+		}
 		fill();
 	}
 
@@ -60,7 +99,15 @@ public final class ShopGui extends MenuGui {
 
 	@Override
 	protected void reopenSelf() {
-		new ShopGui(player, shop, economy, category).open();
+		new ShopGui(player, shop, economy, category, backTo).open();
+	}
+
+	private static List<Slot> plain(ShopConfig.Category cat) {
+		List<Slot> out = new ArrayList<>();
+		for (ShopConfig.Entry e : cat.items) {
+			out.add(new Slot(e, null, null));
+		}
+		return out;
 	}
 
 	private void fill() {
@@ -79,14 +126,33 @@ public final class ShopGui extends MenuGui {
 					display(net.minecraft.world.item.Items.GOLD_NUGGET, "balance", "Balance",
 							List.of("You have " + economy.format(economy.core().balance(player.getUUID())) + ".")));
 		} else {
-			int shown = Math.min(category.items.size(), container.getContainerSize() - 1);
+			int shown = Math.min(view.size(), container.getContainerSize() - 1);
 			for (int i = 0; i < shown; i++) {
-				ShopConfig.Entry entry = category.items.get(i);
-				set(i, entryButton(entry));
+				Slot sl = view.get(i);
+				set(i, sl.group() != null ? groupButton(sl) : entryButton(sl.entry()));
 			}
 			set(container.getContainerSize() - 1,
 					display(Items.ARROW, "back", "Back", List.of("Back to categories.")));
 		}
+	}
+
+	// One icon for a whole group: named after the group, sells any member.
+	private net.minecraft.world.item.ItemStack groupButton(Slot sl) {
+		ShopConfig.Entry first = sl.entry();
+		List<String> lore = new ArrayList<>();
+		lore.add(sl.members().size() + " items in this group.");
+		if (first.sellPrice > 0) {
+			lore.add("Sells to server for " + economy.format(first.sellPrice) + " each, any item in the group.");
+			lore.add("Click with the stack on your cursor to sell.");
+			lore.add("Shift-click sells every matching stack.");
+		}
+		if (first.buyPrice > 0) {
+			lore.add("Buy: " + economy.format(first.buyPrice) + " each.");
+			lore.add("Click with an empty cursor to pick an item.");
+		} else {
+			lore.add("Not for sale.");
+		}
+		return MenuGui.display(shop.itemOf(first), sl.group(), lore);
 	}
 
 	private net.minecraft.world.item.ItemStack entryButton(ShopConfig.Entry entry) {
@@ -261,14 +327,47 @@ public final class ShopGui extends MenuGui {
 			return;
 		}
 		if (slot == container.getContainerSize() - 1) {
-			openRoot(player, shop, economy);
+			if (backTo != null) {
+				new ShopGui(player, shop, economy, backTo).open();
+			} else {
+				openRoot(player, shop, economy);
+			}
 			return;
 		}
-		if (slot < 0 || slot >= category.items.size() || slot >= container.getContainerSize() - 1) {
+		if (slot < 0 || slot >= view.size() || slot >= container.getContainerSize() - 1) {
 			return;
 		}
-		ShopConfig.Entry entry = category.items.get(slot);
+		Slot clicked = view.get(slot);
 		net.minecraft.world.item.ItemStack carried = player.containerMenu.getCarried();
+		ShopConfig.Entry entry = clicked.entry();
+		if (clicked.group() != null) {
+			// selling: the stack on the cursor sells if it is any member of the group
+			if (!carried.isEmpty()) {
+				ShopConfig.Entry member = null;
+				for (ShopConfig.Entry m : clicked.members()) {
+					if (m.sellPrice > 0 && isEntryItem(m, carried)) {
+						member = m;
+						break;
+					}
+				}
+				if (member != null) {
+					if (button != 0 || (input != ContainerInput.PICKUP && input != ContainerInput.QUICK_MOVE)) {
+						return;
+					}
+					sellCarried(member, carried, input == ContainerInput.QUICK_MOVE);
+					return;
+				}
+				player.sendSystemMessage(Component.literal("that item is not in the " + clicked.group() + " group"));
+				return;
+			}
+			// buying: open the group's items
+			ShopConfig.Category sub = new ShopConfig.Category();
+			sub.name = clicked.group();
+			sub.icon = category.icon;
+			sub.items = new ArrayList<>(clicked.members());
+			new ShopGui(player, shop, economy, sub, category).open();
+			return;
+		}
 		if (!carried.isEmpty() && entry.sellPrice > 0 && isEntryItem(entry, carried)) {
 			if (button != 0 || (input != ContainerInput.PICKUP && input != ContainerInput.QUICK_MOVE)) {
 				return;
