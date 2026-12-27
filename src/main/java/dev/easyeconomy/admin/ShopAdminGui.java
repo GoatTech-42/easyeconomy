@@ -132,6 +132,11 @@ public final class ShopAdminGui extends MenuGui {
 	}
 
 	@Override
+	protected boolean formSupported() {
+		return false;
+	}
+
+	@Override
 	protected Component title() {
 		String base = switch (view) {
 			case ROOT -> "Shop Config";

@@ -18,7 +18,19 @@ public final class Bedrock {
 		return PRESENT;
 	}
 
+	// Ids the selftest pretends are bedrock players, so the form flow runs
+	// in an integration test without a floodgate install. Never filled in
+	// normal play.
+	private static final java.util.Set<UUID> TEST_IDS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+	public static void markForTest(UUID id) {
+		TEST_IDS.add(id);
+	}
+
 	public static boolean isBedrock(UUID id) {
+		if (!TEST_IDS.isEmpty() && TEST_IDS.contains(id)) {
+			return true;
+		}
 		return PRESENT && Holder.is(id);
 	}
 

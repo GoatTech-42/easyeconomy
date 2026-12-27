@@ -81,6 +81,11 @@ public final class NumberEditorGui extends MenuGui {
 	}
 
 	@Override
+	protected boolean formSupported() {
+		return false;
+	}
+
+	@Override
 	protected Component title() {
 		return styledTitle(fieldLabel);
 	}

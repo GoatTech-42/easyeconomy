@@ -62,6 +62,11 @@ public final class SellItemGui extends MenuGui {
 	}
 
 	@Override
+	protected boolean formSupported() {
+		return false;
+	}
+
+	@Override
 	protected Component title() {
 		return styledTitle(fitTitle("Sell an Item",
 				"\u00b7 " + EconomyCore.compact(balanceForTitle())));

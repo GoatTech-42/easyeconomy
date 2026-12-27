@@ -90,6 +90,11 @@ public final class AdminConfigGui extends MenuGui {
 	}
 
 	@Override
+	protected boolean formSupported() {
+		return false;
+	}
+
+	@Override
 	protected Component title() {
 		return styledTitle("EasyEconomy Config");
 	}
