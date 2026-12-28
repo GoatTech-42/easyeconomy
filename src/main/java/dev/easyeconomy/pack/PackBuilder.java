@@ -1,17 +1,13 @@
 package dev.easyeconomy.pack;
 
-import com.google.gson.JsonElement;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.mojang.serialization.JsonOps;
 import dev.easyeconomy.EasyEconomyMod;
 import dev.easyeconomy.currency.CurrencyMath;
 import dev.easyeconomy.config.EeConfig;
 import net.minecraft.DetectedVersion;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.packs.PackType;
-import net.minecraft.server.packs.metadata.pack.PackFormat;
-import net.minecraft.server.packs.metadata.pack.PackMetadataSection;
-import net.minecraft.util.InclusiveRange;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -105,22 +101,29 @@ public final class PackBuilder {
 		return files.toArray(new String[0]);
 	}
 
-	// The fallback zip derives its pack format from the game version, but the
-	// builtin pack's static pack.mcmeta (src/main/resources/resourcepacks/gui/
-	// pack.mcmeta) pins min/max [97,1] for MC 26.3 by hand: bump it when
-	// retargeting the mod to a newer Minecraft.
+	// The fallback zip tops out at the running game's pack format and reaches
+	// back to 1.21.4, so older clients coming in through ViaBackwards can load
+	// it too: they need pack_format and supported_formats, newer ones read
+	// min_format and max_format. The builtin pack's static pack.mcmeta
+	// (src/main/resources/resourcepacks/gui/pack.mcmeta) is pinned by hand:
+	// bump it when retargeting the mod to a newer Minecraft.
 	private static byte[] packMeta() {
-		PackFormat format = DetectedVersion.BUILT_IN.packVersion(PackType.CLIENT_RESOURCES);
-		PackMetadataSection section = new PackMetadataSection(
-				Component.literal("easyeconomy gui skins and coin models"),
-				new InclusiveRange<>(format, format));
-		JsonElement encoded = PackMetadataSection.CLIENT_TYPE.codec()
-				.encodeStart(JsonOps.INSTANCE, section)
-				.getOrThrow(IllegalStateException::new);
+		int newest = DetectedVersion.BUILT_IN.packVersion(PackType.CLIENT_RESOURCES).major();
+		JsonArray supported = new JsonArray();
+		supported.add(OLDEST_PACK_FORMAT);
+		supported.add(newest);
+		JsonObject pack = new JsonObject();
+		pack.addProperty("description", "easyeconomy gui skins and coin models");
+		pack.addProperty("pack_format", OLDEST_PACK_FORMAT);
+		pack.add("supported_formats", supported);
+		pack.addProperty("min_format", OLDEST_PACK_FORMAT);
+		pack.addProperty("max_format", newest);
 		JsonObject root = new JsonObject();
-		root.add("pack", encoded);
+		root.add("pack", pack);
 		return root.toString().getBytes(StandardCharsets.UTF_8);
 	}
+
+	private static final int OLDEST_PACK_FORMAT = 46;
 
 	private static byte[] resourceBytes(String path) throws Exception {
 		try (InputStream in = PackBuilder.class.getResourceAsStream(path)) {

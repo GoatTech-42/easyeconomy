@@ -310,8 +310,18 @@ public abstract class MenuGui {
 	// glyphs (Bedrock clients through Geyser cannot).
 	protected boolean themed() {
 		dev.easyeconomy.config.EeConfig config = dev.easyeconomy.config.ConfigManager.get();
-		return (config.guiTheme || config.guiTitleBadge)
-				&& !dev.easyeconomy.util.Bedrock.isBedrock(player.getUUID());
+		if (!(config.guiTheme || config.guiTitleBadge)
+				|| dev.easyeconomy.util.Bedrock.isBedrock(player.getUUID())) {
+			return false;
+		}
+		// never draw the skin for a client that would show it as missing
+		// glyphs: too old, or it did not load the server's resource pack
+		int protocol = dev.easyeconomy.util.ClientSupport.protocol(player.getUUID());
+		if (protocol < dev.easyeconomy.util.ClientSupport.SKIN_MIN_PROTOCOL) return false;
+		if (player.level().getServer().getServerResourcePack().isEmpty()) {
+			return protocol == dev.easyeconomy.util.ClientSupport.serverProtocol();
+		}
+		return dev.easyeconomy.gui.world.WorldPack.serverPackLoaded(player);
 	}
 
 	protected abstract void onClick(int slot, int button, ContainerInput input);
@@ -349,15 +359,16 @@ public abstract class MenuGui {
 		return stack;
 	}
 
-	// A button with a pack icon model. The custom model is set whenever the
-	// theme is on, for bedrock players too: with the bedrock pack installed
+	// A button with a pack icon model. The custom model is set for java
+	// clients that can draw the theme, and for bedrock players too: with the bedrock pack installed
 	// geyser maps the model to the matching bedrock custom item, and without
 	// it geyser simply shows the plain carrier item - never a broken
 	// texture. The font-drawn menu skin stays java-only (see styledTitle).
 	protected ItemStack display(Item item, String guiModel, String name, List<String> lore) {
 		ItemStack stack = display(item, name, lore);
 		dev.easyeconomy.config.EeConfig config = dev.easyeconomy.config.ConfigManager.get();
-		if (config.guiTheme || config.guiTitleBadge) {
+		if ((config.guiTheme || config.guiTitleBadge)
+				&& (themed() || dev.easyeconomy.util.Bedrock.isBedrock(player.getUUID()))) {
 			stack.set(DataComponents.ITEM_MODEL,
 					net.minecraft.resources.Identifier.fromNamespaceAndPath("easyeconomy", "gui/" + guiModel));
 		}
