@@ -6,6 +6,8 @@ import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.easyeconomy.config.ConfigManager;
+import dev.easyeconomy.gui.world.WorldMenu;
+import static dev.easyeconomy.gui.world.WorldMenu.Tab.*;
 import dev.easyeconomy.config.EeConfig;
 import dev.easyeconomy.economy.EconomyCore;
 import dev.easyeconomy.economy.EconomyService;
@@ -64,15 +66,18 @@ public final class EasyEconomyCommands {
 						.executes(ctx -> depositAll(ctx.getSource(), eco))));
 		dispatcher.register(Commands.literal("shop")
 				.executes(ctx -> {
-					ShopGui.openRoot(ctx.getSource().getPlayerOrException(), shop, eco);
+					var player = ctx.getSource().getPlayerOrException();
+					if (!WorldMenu.tryOpen(player, SHOP)) ShopGui.openRoot(player, shop, eco);
 					return 1;
 				}));
 		dispatcher.register(Commands.literal("sell")
-				.executes(ctx -> sell(ctx.getSource(), eco, shop)));
+				.executes(ctx -> WorldMenu.tryOpen(ctx.getSource().getPlayerOrException(), SELL) ? 1 : sell(ctx.getSource(), eco, shop))
+				.then(Commands.literal("hand").executes(ctx -> sell(ctx.getSource(), eco, shop))));
 		registerPlayerShop(dispatcher, "playershop", eco, playerShop);
 		dispatcher.register(Commands.literal("challenges")
 				.executes(ctx -> {
-					ChallengesGui.open(ctx.getSource().getPlayerOrException(), challenges, eco);
+					var player = ctx.getSource().getPlayerOrException();
+					if (!WorldMenu.tryOpen(player, CHALLENGES)) ChallengesGui.open(player, challenges, eco);
 					return 1;
 				}));
 		registerPlayerShop(dispatcher, "ps", eco, playerShop);
@@ -385,7 +390,8 @@ public final class EasyEconomyCommands {
 	private static void registerPlayerShop(CommandDispatcher<CommandSourceStack> dispatcher, String name, EconomyService eco, PlayerShopService playerShop) {
 		dispatcher.register(Commands.literal(name)
 				.executes(ctx -> {
-					PlayerShopGui.open(ctx.getSource().getPlayerOrException(), playerShop, eco);
+					var player = ctx.getSource().getPlayerOrException();
+					if (!WorldMenu.tryOpen(player, MARKET)) PlayerShopGui.open(player, playerShop, eco);
 					return 1;
 				})
 				.then(Commands.literal("sell")
@@ -529,7 +535,7 @@ public final class EasyEconomyCommands {
 			source.sendFailure(Component.literal("the config gui is for in-game operators; edit the file or use /easyeconomy reload from the console"));
 			return 0;
 		}
-		dev.easyeconomy.admin.AdminConfigGui.open(player);
+		if (!WorldMenu.tryOpen(player, ADMIN)) dev.easyeconomy.admin.AdminConfigGui.open(player);
 		return 1;
 	}
 }

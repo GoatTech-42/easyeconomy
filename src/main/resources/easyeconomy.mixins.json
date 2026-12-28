@@ -2,6 +2,10 @@
 	"required": true,
 	"package": "dev.easyeconomy.mixin",
 	"compatibilityLevel": "JAVA_21",
+	"mixins": [
+		"WorldMenuClickMixin",
+		"WorldMenuPackMixin"
+	],
 	"server": [
 		"CraftingGridMixin",
 		"CrafterBlockEntityMixin",

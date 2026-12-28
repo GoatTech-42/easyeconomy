@@ -48,6 +48,7 @@ public final class PlayerShopService implements TxStore {
 	private final Path journalFile;
 	private final EscrowStore store = new EscrowStore(this::writeListings);
 	private MinecraftServer server;
+	private int listingSlot = -1;
 
 	public PlayerShopService(EconomyService economy) {
 		this.economy = economy;
@@ -78,11 +79,16 @@ public final class PlayerShopService implements TxStore {
 	}
 
 	public synchronized ListResult list(ServerPlayer player, long price) {
+		return listSlot(player, -1, player.getMainHandItem(), price);
+	}
+
+	public synchronized ListResult listSlot(ServerPlayer player, int slot, ItemStack expected, long price) {
+		if (slot < -1 || slot >= 36) return ListResult.NO_ITEM;
 		if (price < 1 || price > ConfigManager.get().maxBalance) {
 			return ListResult.BAD_PRICE;
 		}
-		ItemStack held = player.getMainHandItem();
-		if (held.isEmpty()) {
+		ItemStack held = slot == -1 ? player.getMainHandItem() : player.getInventory().getItem(slot);
+		if (held.isEmpty() || !ItemStack.matches(held, expected)) {
 			return ListResult.NO_ITEM;
 		}
 		if (CurrencyItems.denominationOf(held) > 0) {
@@ -94,11 +100,13 @@ public final class PlayerShopService implements TxStore {
 		Listing listing = new Listing(UUID.randomUUID(), player.getUUID(),
 				player.getName().getString(), held.copy(), price,
 				System.currentTimeMillis(), ops());
-		TxOps.Outcome outcome = TxOps.list(this, listing.id, listing.seller, listing.price, toJson(listing).toString());
-		return switch (outcome) {
-			case OK -> ListResult.OK;
-			default -> ListResult.FAILED;
-		};
+		listingSlot = slot;
+		try {
+			TxOps.Outcome outcome = TxOps.list(this, listing.id, listing.seller, listing.price, toJson(listing).toString());
+			return outcome == TxOps.Outcome.OK ? ListResult.OK : ListResult.FAILED;
+		} finally {
+			listingSlot = -1;
+		}
 	}
 
 	public synchronized BuyResult buy(ServerPlayer buyer, UUID listingId) {
@@ -308,7 +316,8 @@ public final class PlayerShopService implements TxStore {
 	public void takeHeldFromSeller(UUID seller) {
 		ServerPlayer player = server.getPlayerList().getPlayer(seller);
 		if (player != null) {
-			player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+			if (listingSlot < 0) player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+			else player.getInventory().setItem(listingSlot, ItemStack.EMPTY);
 		}
 	}
 

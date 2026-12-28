@@ -31,21 +31,21 @@ import java.util.concurrent.ConcurrentHashMap;
 // nothing and a crash mid-save never leaves a half-written file. The json
 // stays hand-editable exactly as before; /easyeconomy reload still works.
 public final class AdminConfigGui extends MenuGui {
-	private static final int FIELD_SLOTS = 16;
+	private static final int FIELD_SLOTS = 18;
 	// entry point to the shop editor (ShopAdminGui): the shop's own
 	// categories, prices and buy limits live in shop.json, edited there
 	private static final int SHOP_SLOT = 49;
 
-	private enum Kind {
+	public enum Kind {
 		TOGGLE, NUMBER, TEXT, DENOMS
 	}
 
 	// One editable config field. note is an extra lore line (usually the
 	// "needs a restart" hint), null when the change is fully live.
-	private record Field(String key, String label, Kind kind, Item carrier, String icon, String note) {
+	public record Field(String key, String label, Kind kind, Item carrier, String icon, String note) {
 	}
 
-	private static final List<Field> FIELDS = List.of(
+	public static final List<Field> FIELDS = List.of(
 			new Field("currencySingular", "Currency name (one)", Kind.TEXT, Items.FEATHER, "edit", null),
 			new Field("currencyPlural", "Currency name (many)", Kind.TEXT, Items.FEATHER, "edit", null),
 			new Field("currencyBaseItem", "Coin base item", Kind.TEXT, Items.FEATHER, "edit",
@@ -59,6 +59,8 @@ public final class AdminConfigGui extends MenuGui {
 			new Field("maxListingsPerPlayer", "Max listings per player", Kind.NUMBER, Items.IRON_NUGGET, "hash", null),
 			new Field("guiTheme", "Dark pack menus", Kind.TOGGLE, Items.LEVER, null, null),
 			new Field("guiTitleBadge", "Legacy title badge", Kind.TOGGLE, Items.LEVER, null, null),
+			new Field("bedrockForms", "Native Bedrock forms", Kind.TOGGLE, Items.LEVER, null, null),
+			new Field("worldMenus", "Floating Java menus", Kind.TOGGLE, Items.LEVER, null, null),
 			new Field("bedrockPack.enabled", "Bedrock pack", Kind.TOGGLE, Items.LEVER, null,
 					"Applies after a server restart."),
 			new Field("bedrockPack.installIntoGeyser", "Install pack into Geyser", Kind.TOGGLE, Items.LEVER, null,
@@ -223,7 +225,8 @@ public final class AdminConfigGui extends MenuGui {
 
 	// Validates the whole candidate, writes it, reloads. On any failure the
 	// live config and the file are untouched. Returns true when applied.
-	static boolean apply(ServerPlayer player, EeConfig candidate, String summary, String note) {
+	public static boolean apply(ServerPlayer player, EeConfig candidate, String summary, String note) {
+		if (!allowed(player)) return false;
 		String error = ConfigRules.check(candidate, ConfigManager::itemExists);
 		if (error != null) {
 			player.sendSystemMessage(Component.literal("Not applied: " + error));
@@ -263,10 +266,12 @@ public final class AdminConfigGui extends MenuGui {
 
 	// ---- field access ----
 
-	private static boolean getToggle(EeConfig c, String key) {
+	public static boolean getToggle(EeConfig c, String key) {
 		return switch (key) {
 			case "guiTheme" -> c.guiTheme;
 			case "guiTitleBadge" -> c.guiTitleBadge;
+			case "bedrockForms" -> c.bedrockForms;
+			case "worldMenus" -> c.worldMenus;
 			case "bedrockPack.enabled" -> c.bedrockPack.enabled;
 			case "bedrockPack.installIntoGeyser" -> c.bedrockPack.installIntoGeyser;
 			case "packServer.enabled" -> c.packServer.enabled;
@@ -274,10 +279,12 @@ public final class AdminConfigGui extends MenuGui {
 		};
 	}
 
-	private static void setToggle(EeConfig c, String key, boolean value) {
+	public static void setToggle(EeConfig c, String key, boolean value) {
 		switch (key) {
 			case "guiTheme" -> c.guiTheme = value;
 			case "guiTitleBadge" -> c.guiTitleBadge = value;
+			case "bedrockForms" -> c.bedrockForms = value;
+			case "worldMenus" -> c.worldMenus = value;
 			case "bedrockPack.enabled" -> c.bedrockPack.enabled = value;
 			case "bedrockPack.installIntoGeyser" -> c.bedrockPack.installIntoGeyser = value;
 			case "packServer.enabled" -> c.packServer.enabled = value;
@@ -285,7 +292,7 @@ public final class AdminConfigGui extends MenuGui {
 		}
 	}
 
-	private static String valueText(EeConfig c, Field field) {
+	public static String valueText(EeConfig c, Field field) {
 		return switch (field.kind()) {
 			case TOGGLE -> getToggle(c, field.key()) ? "on" : "off";
 			case NUMBER -> Long.toString(ConfigRules.getNumber(c, field.key()));

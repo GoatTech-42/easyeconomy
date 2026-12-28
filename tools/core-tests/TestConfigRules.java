@@ -34,6 +34,10 @@ public final class TestConfigRules {
 				ConfigDocument.render(bedrockOff).contains("\"bedrockPack\": {"));
 		check("default bedrockPack omitted", !rendered.contains("\"bedrockPack\": {"));
 
+		bedrockOff.bedrockForms = false;
+		check("non-default bedrockForms survives an edit and save",
+				ConfigDocument.render(bedrockOff.copy()).contains("\"bedrockForms\": false,"));
+
 		// ---- copy ----
 		EeConfig copy = defaults.copy();
 		copy.startingBalance = 999;

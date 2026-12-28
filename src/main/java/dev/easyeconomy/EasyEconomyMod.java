@@ -30,6 +30,7 @@ public final class EasyEconomyMod implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
+		dev.easyeconomy.gui.world.WorldMenu.register();
 		ConfigManager.load();
 		economy = new EconomyService(ConfigManager.get());
 		shop = new ShopService(economy);
@@ -59,7 +60,8 @@ public final class EasyEconomyMod implements ModInitializer {
 		// message so a config or shop value is never broadcast to players.
 		// the config prompt gets first refusal, then the shop prompt
 		net.fabricmc.fabric.api.message.v1.ServerMessageEvents.ALLOW_CHAT_MESSAGE.register(
-				(message, sender, params) -> dev.easyeconomy.admin.AdminConfigGui.handleChat(
+				(message, sender, params) -> dev.easyeconomy.gui.world.WorldMenu.handleChat(sender, message.decoratedContent().getString())
+						&& dev.easyeconomy.admin.AdminConfigGui.handleChat(
 						sender, message.decoratedContent().getString())
 						&& dev.easyeconomy.admin.ShopAdminGui.handleChat(
 								sender, message.decoratedContent().getString()));

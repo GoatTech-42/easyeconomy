@@ -10,16 +10,8 @@ a server-side fabric economy mod for minecraft 26.3. geyser friendly by design (
 - player shops: list items for sale, buy and sell between players
 - server-made challenges with coin rewards (advancements, obtaining items, and more).
   completing one pops the golden "challenge complete" advancement toast
-- chest gui for everything, styled with vanilla item models and fonts. your
-  own inventory stays fully usable while a menu is open. servers that enforce
-  the resource pack can set guiTheme in the config for the full vanilla-light menu
-  skin: drawn backgrounds, pack icons on menu buttons. the legacy
-  guiTitleBadge flag is kept as an alias and now enables the same full
-  theme. while the pack is on, plain chests and barrels also draw in the
-  vanilla-light style (the menus' slot cutouts show through to it). the
-  font-drawn menu skin is java-only (bedrock clients can't draw java font
-  glyphs), but menu button icons and coin art reach bedrock players too -
-  see the geyser section below.
+- floating Java menus for the server shop, player market, inventory sales, challenges and admin tools
+- plain chest fallback when the server pack isn't loaded; native Bedrock forms through Floodgate for supported menus
 
 needs fabric loader and fabric api on the server only. clients need nothing
 to join and play, but coins carry a custom item model that only the resource
@@ -29,16 +21,15 @@ still right and money works the same. so take the pack: install the mod on
 the client, or push the pack from the server (see the pack server section in
 config.json). the gui theme is separate and stays optional.
 
-bedrock players joining through geyser get the same commands and guis
-(a design assertion - the geyser section below says what that rests on).
+## floating Java menus
+
+`worldMenus` defaults to `true`. Host the generated `easyeconomy-pack.zip` from the server's `easyeconomy/` directory, set `resource-pack` and `resource-pack-sha1` in `server.properties` to its URL and the hash logged at startup, then restart. Players can decline the pack (`require-resource-pack=false`); those players get the classic menus. The matching server pack has to report that it loaded. A client-only pack by itself doesn't switch menus.
+
+Aim at a button and click. Sneak or click the close button to leave. The menu is anchored in the world in front of you, so make some room before opening it; the stock Java crosshair remains your aim point. The server doesn't move your player or change your game mode. Buy and sell actions show the exact total before you confirm. Admins can open the Shop and Settings tabs with `/easyeconomy config`. Text settings and item IDs use a short private in-game chat prompt, while prices, limits and toggles have controls in the menu.
 
 ## geyser and bedrock players
 
-no extra setup is the design: everything in this mod is vanilla chest guis,
-items and chat, which geyser translates for bedrock clients, so commands work
-the same. this is a design assertion from using only vanilla ui elements -
-verified against geyser's documented translation behavior, not on a live
-bedrock client.
+Players recognized by Floodgate use native forms where supported (`bedrockForms=true`). Those forms and the classic chest fallback don't require the Java pack. The floating display menus aren't sent to Bedrock players.
 
 menu icons on bedrock: the mod builds a bedrock resource pack
 (easyeconomy-bedrock.mcpack) and a geyser custom-item mapping next to the
@@ -71,15 +62,17 @@ to sell a set of items as one entry, list them under `groups` in `shop.json` and
 - `/balance` (alias `/bal`) - your balance; admins can check others
 - `/pay <player> <amount>` - pay another player
 - `/shop` - open the server shop
-- `/sell` - sell the item in your hand to the server
+- `/sell` - select stacks in the floating sell menu, or sell the held stack on the classic route
+- `/sell hand` - sell the held stack without opening a menu
 - `/challenges` - open the challenges gui
 - `/withdraw <amount>` - turn balance into currency items
 - `/deposit [all]` - turn currency items in hand (or inventory) into balance
 - `/playershop` (alias `/ps`) - browse and buy player listings, or list an item straight from the gui:
-  hold it in your main hand, click "List an Item", dial a price with the arrow buttons, confirm.
+  select a stack and price in the floating menu; in the classic GUI, hold it and use the price steppers.
   "My Listings" cancels your own listings and takes the item back
 - `/ps sell <price>` - list the item in your hand for sale at an exact price
 - `/eco give|take|set <player> <amount>` - admin balance control
+- `/easyeconomy config` - operator shop and settings editor
 - `/easyeconomy reload` - reload configs
 
 ## selling to the server

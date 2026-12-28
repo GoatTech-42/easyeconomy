@@ -80,6 +80,7 @@ public final class PackBuilder {
 	private static String[] staticFiles() {
 		java.util.List<String> files = new java.util.ArrayList<>();
 		files.add("assets/easyeconomy/font/gui.json");
+		files.addAll(dev.easyeconomy.gui.world.WorldAssets.PACK_FILES);
 		files.add("assets/easyeconomy/textures/font/gui_title.png");
 		// no vanilla texture overrides: 26.3 draws menu labels before slot
 		// items (extractLabels before extractSlots), so the gui glyph paints

@@ -32,6 +32,7 @@ public final class EeConfig {
 	// instead of chest guis. java players are never affected. turn off to
 	// give bedrock players the chest menus again.
 	public boolean bedrockForms = true;
+	public boolean worldMenus = true;
 	public PackServer packServer = new PackServer();
 
 	// Deep copy for candidate edits: the admin gui mutates a copy, validates
@@ -50,6 +51,8 @@ public final class EeConfig {
 		c.maxListingsPerPlayer = maxListingsPerPlayer;
 		c.guiTheme = guiTheme;
 		c.guiTitleBadge = guiTitleBadge;
+		c.bedrockForms = bedrockForms;
+		c.worldMenus = worldMenus;
 		c.bedrockPack = new BedrockPack();
 		if (bedrockPack != null) {
 			c.bedrockPack.enabled = bedrockPack.enabled;

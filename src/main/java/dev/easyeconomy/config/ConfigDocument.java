@@ -50,6 +50,12 @@ public final class ConfigDocument {
 		  // legacy alias for guiTheme, kept so existing configs keep working
 		  "guiTitleBadge": false,
 
+		  // native forms for bedrock players. false keeps chest menus.
+		  "bedrockForms": true,
+
+		  // use the floating menu when Java has loaded the matching server pack.
+		  "worldMenus": true,
+
 		  // built-in resource pack web server. off by default.
 		  // it serves one static pack file at one fixed path
 		  // (/easyeconomy-pack.zip), nothing else, with per-client rate
@@ -118,6 +124,12 @@ public final class ConfigDocument {
 		out.append('\n');
 		out.append("  // legacy alias for guiTheme, kept so existing configs keep working\n");
 		out.append("  \"guiTitleBadge\": ").append(c.guiTitleBadge).append(",\n");
+		out.append('\n');
+		out.append("  // native forms for bedrock players. false keeps chest menus.\n");
+		out.append("  \"bedrockForms\": ").append(c.bedrockForms).append(",\n");
+		out.append("\n");
+		out.append("  // use the floating menu when Java has loaded the matching server pack.\n");
+		out.append("  \"worldMenus\": ").append(c.worldMenus).append(",\n");
 		EeConfig defaults = new EeConfig();
 		if (c.bedrockPack != null && (c.bedrockPack.enabled != defaults.bedrockPack.enabled
 				|| c.bedrockPack.installIntoGeyser != defaults.bedrockPack.installIntoGeyser)) {

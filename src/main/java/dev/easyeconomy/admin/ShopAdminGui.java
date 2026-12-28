@@ -858,7 +858,8 @@ public final class ShopAdminGui extends MenuGui {
 
 	// Validates the whole candidate, writes it, reloads. On any failure the
 	// live shop and the file are untouched. Returns true when applied.
-	static boolean apply(ServerPlayer player, ShopConfig candidate, String summary) {
+	public static boolean apply(ServerPlayer player, ShopConfig candidate, String summary) {
+		if (!AdminConfigGui.allowed(player)) return false;
 		String error = ShopRules.check(candidate, ConfigManager::itemExists);
 		if (error != null) {
 			player.sendSystemMessage(Component.literal("Not applied: " + error));

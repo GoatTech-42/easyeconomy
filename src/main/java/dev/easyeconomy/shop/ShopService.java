@@ -286,6 +286,58 @@ public final class ShopService {
 		return new SellOutcome(SellResult.OK, value, held.getCount());
 	}
 
+	/** Buys selected whole, plain inventory stacks from a player as one save. */
+	public synchronized String sellSelected(ServerPlayer player, Map<Integer, ItemStack> expected, long quote) {
+		if (expected.isEmpty() || quote <= 0) return "Nothing to sell.";
+		Map<String, Long> prices = new HashMap<>();
+		for (var category : config.categories) {
+			for (var entry : category.items) if (entry.sellPrice > 0) prices.putIfAbsent(entry.item, entry.sellPrice);
+		}
+		var inventory = player.getInventory();
+		long total = 0;
+		int count = 0;
+		for (var e : expected.entrySet()) {
+			int slot = e.getKey();
+			if (slot < 0 || slot >= 36) return "Invalid sale slot.";
+			ItemStack stack = inventory.getItem(slot);
+			if (stack.isEmpty() || CurrencyItems.isCurrency(stack) || stack.isDamaged()
+					|| !ItemStack.matches(stack, e.getValue())
+					|| !ItemStack.isSameItemSameComponents(stack, new ItemStack(stack.getItem()))) {
+				return "Inventory changed. No items sold.";
+			}
+			long price = prices.getOrDefault(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), 0L);
+			if (price <= 0) return "A selected item is no longer accepted.";
+			try { total = Math.addExact(total, Math.multiplyExact(price, stack.getCount())); }
+			catch (ArithmeticException ex) { return "Sale amount is too large."; }
+			count += stack.getCount();
+		}
+		if (total != quote) return "Prices changed. No items sold.";
+		final var server = player.level().getServer();
+		expected.keySet().forEach(slot -> inventory.setItem(slot, ItemStack.EMPTY));
+		boolean inventorySaved = dev.easyeconomy.util.PlayerSaves.saveAllVerified(server, player);
+		String failure = "Inventory could not be saved.";
+		if (inventorySaved) {
+			var result = economy.core().deposit(player.getUUID(), total, "shop-inventory-sell:" + count);
+			if (result == EconomyCore.Result.OK) {
+				economy.changed();
+				if (economy.save()) return "Sold " + count + (count == 1 ? " item for " : " items for ") + economy.format(total) + ".";
+				var undo = economy.core().withdraw(player.getUUID(), total, "shop-inventory-sell-unwind");
+				if (undo != EconomyCore.Result.OK) {
+					EasyEconomyMod.LOGGER.error("Inventory sale unwind failed for {}", player.getUUID());
+					return "Sale needs an admin check. Your items were not restored because the credit could not be reversed.";
+				}
+				failure = "Balance could not be saved.";
+			} else failure = result == EconomyCore.Result.OVER_MAX_BALANCE
+					? "That would put you over the max balance." : "Sale was refused.";
+		}
+		expected.forEach((slot, stack) -> inventory.setItem(slot, stack.copy()));
+		if (!dev.easyeconomy.util.PlayerSaves.saveAllVerified(server, player)) {
+			EasyEconomyMod.LOGGER.error("Inventory sale rollback save unverified for {}", player.getUUID());
+			return failure + " Items restored for now, but the inventory save could not be verified.";
+		}
+		return failure + " Items returned.";
+	}
+
 	public enum SellResult { OK, NO_ITEM, NO_PRICE, IS_CURRENCY, DAMAGED, OVER_MAX, FAILED }
 
 	public record SellOutcome(SellResult result, long value, int count) {
