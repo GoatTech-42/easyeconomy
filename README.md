@@ -1,6 +1,6 @@
 # easyeconomy
 
-a server-side fabric economy mod for minecraft 26.3. geyser friendly by design (see below).
+a server-side fabric economy mod for minecraft 26.4. geyser friendly by design (see below).
 
 - player balances with /balance, /pay and admin /eco
 - physical currency items with a small built-in resource pack. coins are

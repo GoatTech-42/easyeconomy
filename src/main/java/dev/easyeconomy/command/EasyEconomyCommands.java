@@ -1,7 +1,7 @@
 package dev.easyeconomy.command;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.LongArgumentType;
+import net.minecraft.commands.arguments.LongArgument;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -41,25 +41,25 @@ public final class EasyEconomyCommands {
 				.then(balanceOtherChild(eco)));
 		dispatcher.register(Commands.literal("pay")
 				.then(Commands.argument("player", EntityArgument.player())
-						.then(Commands.argument("amount", LongArgumentType.longArg(1))
+						.then(Commands.argument("amount", LongArgument.longArg(1))
 								.executes(ctx -> pay(ctx, eco)))));
 		dispatcher.register(Commands.literal("eco")
-				.requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+				.requires(Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(net.minecraft.server.permissions.Permissions.COMMANDS_ADMIN)))
 				.then(Commands.literal("give")
 						.then(Commands.argument("player", EntityArgument.player())
-								.then(Commands.argument("amount", LongArgumentType.longArg(1))
+								.then(Commands.argument("amount", LongArgument.longArg(1))
 										.executes(ctx -> admin(ctx, eco, AdminOp.GIVE)))))
 				.then(Commands.literal("take")
 						.then(Commands.argument("player", EntityArgument.player())
-								.then(Commands.argument("amount", LongArgumentType.longArg(1))
+								.then(Commands.argument("amount", LongArgument.longArg(1))
 										.executes(ctx -> admin(ctx, eco, AdminOp.TAKE)))))
 				.then(Commands.literal("set")
 						.then(Commands.argument("player", EntityArgument.player())
-								.then(Commands.argument("amount", LongArgumentType.longArg(0))
+								.then(Commands.argument("amount", LongArgument.longArg(0))
 										.executes(ctx -> admin(ctx, eco, AdminOp.SET))))));
 		dispatcher.register(Commands.literal("withdraw")
-				.then(Commands.argument("amount", LongArgumentType.longArg(1))
-						.executes(ctx -> withdraw(ctx.getSource(), LongArgumentType.getLong(ctx, "amount"), eco))));
+				.then(Commands.argument("amount", LongArgument.longArg(1))
+						.executes(ctx -> withdraw(ctx.getSource(), LongArgument.getLong(ctx, "amount"), eco))));
 		dispatcher.register(Commands.literal("deposit")
 				.executes(ctx -> depositHand(ctx.getSource(), eco))
 				.then(Commands.literal("all")
@@ -84,20 +84,20 @@ public final class EasyEconomyCommands {
 		dispatcher.register(Commands.literal("easyeconomy")
 				.executes(ctx -> info(ctx.getSource(), eco))
 				.then(Commands.literal("reload")
-						.requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+						.requires(Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(net.minecraft.server.permissions.Permissions.COMMANDS_ADMIN)))
 						.executes(ctx -> reload(ctx.getSource(), eco)))
 				.then(Commands.literal("config")
-						.requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+						.requires(Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(net.minecraft.server.permissions.Permissions.COMMANDS_ADMIN)))
 						.executes(ctx -> configGui(ctx.getSource())))
 				.then(Commands.literal("settings")
-						.requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+						.requires(Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(net.minecraft.server.permissions.Permissions.COMMANDS_ADMIN)))
 						.executes(ctx -> configGui(ctx.getSource())))
-				.then(dev.easyeconomy.admin.GroupCommands.node(Commands.hasPermission(Commands.LEVEL_ADMINS))));
+				.then(dev.easyeconomy.admin.GroupCommands.node(Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(net.minecraft.server.permissions.Permissions.COMMANDS_ADMIN)))));
 	}
 
 	private static ArgumentBuilder<CommandSourceStack, ?> balanceOtherChild(EconomyService eco) {
 		return Commands.argument("player", EntityArgument.player())
-				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+				.requires(Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)))
 				.executes(ctx -> showBalance(ctx.getSource(), EntityArgument.getPlayer(ctx, "player"), eco));
 	}
 
@@ -115,7 +115,7 @@ public final class EasyEconomyCommands {
 		CommandSourceStack source = ctx.getSource();
 		ServerPlayer from = source.getPlayerOrException();
 		ServerPlayer to = EntityArgument.getPlayer(ctx, "player");
-		long amount = LongArgumentType.getLong(ctx, "amount");
+		long amount = LongArgument.getLong(ctx, "amount");
 		EeConfig config = ConfigManager.get();
 		if (amount < config.minPayAmount) {
 			source.sendFailure(Component.literal("the smallest payment is " + eco.format(config.minPayAmount)));
@@ -395,8 +395,8 @@ public final class EasyEconomyCommands {
 					return 1;
 				})
 				.then(Commands.literal("sell")
-						.then(Commands.argument("price", LongArgumentType.longArg(1))
-								.executes(ctx -> listForSale(ctx.getSource(), LongArgumentType.getLong(ctx, "price"), playerShop)))));
+						.then(Commands.argument("price", LongArgument.longArg(1))
+								.executes(ctx -> listForSale(ctx.getSource(), LongArgument.getLong(ctx, "price"), playerShop)))));
 	}
 
 	private static int listForSale(CommandSourceStack source, long price, PlayerShopService playerShop) throws CommandSyntaxException {
@@ -471,7 +471,7 @@ public final class EasyEconomyCommands {
 	private static int admin(CommandContext<CommandSourceStack> ctx, EconomyService eco, AdminOp op) throws CommandSyntaxException {
 		CommandSourceStack source = ctx.getSource();
 		ServerPlayer target = EntityArgument.getPlayer(ctx, "player");
-		long amount = LongArgumentType.getLong(ctx, "amount");
+		long amount = LongArgument.getLong(ctx, "amount");
 		String by = source.getEntity() == null ? "console" : source.getEntity().getName().getString();
 		EconomyCore.Result result;
 		String verb;
