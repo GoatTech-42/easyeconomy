@@ -32,7 +32,7 @@ public final class ChallengesGui extends MenuGui {
 
 	@Override
 	protected Component title() {
-		return styledTitle(fitTitle("Challenges " + (page + 1) + "/" + (lastPage + 1),
+		return styledTitle(fitTitle("Challenges",
 				"\u00b7 " + dev.easyeconomy.economy.EconomyCore.compact(balanceForTitle())));
 	}
 
@@ -50,6 +50,14 @@ public final class ChallengesGui extends MenuGui {
 	protected void reopenSelf() {
 		new ChallengesGui(player, service, economy, page).open();
 	}
+
+	private String pageLabel() { return "Page " + (page + 1) + " of " + (lastPage + 1); }
+
+	@Override
+	protected String formContent() { return super.formContent() + "\n" + pageLabel(); }
+
+	@Override
+	protected boolean formVisible(int slot) { return slot != 22; }
 
 	private void fill() {
 		List<ChallengeConfig.Challenge> challenges = service.config().challenges;
@@ -77,6 +85,7 @@ public final class ChallengesGui extends MenuGui {
 			}
 			set(i, MenuGui.display(service.iconOf(c), c.name, lore));
 		}
+		if (lastPage > 0) set(22, MenuGui.display(net.minecraft.world.item.Items.PAPER, pageLabel(), List.of()));
 		if (page > 0) set(18, MenuGui.display(net.minecraft.world.item.Items.ARROW, "Previous page", List.of()));
 		if (page < lastPage) set(26, MenuGui.display(net.minecraft.world.item.Items.ARROW, "Next page", List.of()));
 	}
