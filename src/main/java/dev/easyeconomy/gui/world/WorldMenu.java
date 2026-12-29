@@ -949,7 +949,11 @@ public final class WorldMenu {
 			var choice = tracks.get(i);
 			String gate = service.dimensionHint(choice.dimension);
 			String label = choice.title + (gate.equals("Portal access locked") ? " · Locked" : gate.isEmpty() ? "" : " · Rules");
-			button(322 + i * 176, 84, 138, 42, label, choice == challengeTrack, () -> {
+			int x = 322 + i * 176;
+			boolean selectedTrack = choice == challengeTrack;
+			canvas.panel(x, 84, 138, 42, .014, selectedTrack ? PRIMARY : BUTTON);
+			text(x + 69, 105, label, 15, selectedTrack ? INK : WHITE);
+			hit(x, 84, 138, 42, () -> {
 				challengeTrack = choice;
 				challengePage = 0;
 			});
