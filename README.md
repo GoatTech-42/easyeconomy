@@ -54,6 +54,11 @@ the mod behaves identically and simply skips that log line.
 drop the jar into `mods/` next to fabric api, start the server once, then edit
 `config/easyeconomy/config.json`. shop items live in `config/easyeconomy/shop.json`,
 challenges in `config/easyeconomy/challenges.json`.
+A challenge can name a related Minecraft dimension in its optional `dimension`
+field, for example `minecraft:the_end`. Its menu entry can then display the
+portal status read from Disable Dimensions v0.12. Conditional gates are labeled
+"Portal rules apply". This hint does not change portal rules or decide whether
+a challenge reward is earned.
 
 to sell a set of items as one entry, list them under `groups` in `shop.json` and use a `group` entry instead of an `item`. the generated file has an example.
 
@@ -64,7 +69,8 @@ to sell a set of items as one entry, list them under `groups` in `shop.json` and
 - `/shop` - open the server shop
 - `/sell` - select stacks in the floating sell menu, or sell the held stack on the classic route
 - `/sell hand` - sell the held stack without opening a menu
-- `/challenges` - open the challenges gui
+- `/challenges` - open the paginated challenges menu
+- `/baltop` or `/leaderboard` - rank player wallet balances (ties share a rank)
 - `/withdraw <amount>` - turn balance into currency items
 - `/deposit [all]` - turn currency items in hand (or inventory) into balance
 - `/playershop` (alias `/ps`) - browse and buy player listings, or list an item straight from the gui:

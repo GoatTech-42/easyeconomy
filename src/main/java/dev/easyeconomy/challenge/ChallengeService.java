@@ -116,6 +116,11 @@ public final class ChallengeService {
 		return Math.max(0, (until - System.currentTimeMillis()) / 1000);
 	}
 
+	public String dimensionHint(ChallengeConfig.Challenge c) {
+		return server == null || c.dimension == null || c.dimension.isBlank() ? ""
+				: DimensionAccess.hint(server, c.dimension);
+	}
+
 	private void poll(MinecraftServer server) {
 		if (config.challenges.isEmpty()) {
 			return;

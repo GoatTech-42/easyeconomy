@@ -15,6 +15,8 @@ public final class ChallengeConfig {
 		// advancement | obtain | kill | mine | craft | playtime
 		public String type = "";
 		public String target = "";
+		// Optional related dimension for portal-access hints. Does not change rewards.
+		public String dimension = "";
 		public int count = 1;
 		public boolean repeatable = false;
 		public long cooldownSeconds = 0;

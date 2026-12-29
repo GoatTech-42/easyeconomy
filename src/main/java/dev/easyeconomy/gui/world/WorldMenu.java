@@ -953,10 +953,13 @@ public final class WorldMenu {
 			String status = service.pendingOf(uuid, challenge.id) > 0 ? "Reward pending" :
 					cooldown > 0 ? "Cooldown · " + ((cooldown + 59) / 60) + " min" :
 					service.isDone(uuid, challenge.id) ? "Completed" :
-					service.progressOf(uuid, challenge.id) + " / " + service.goal(challenge);
+					"advancement".equals(challenge.type) ? "Not yet complete" :
+					Math.max(0, service.progressOf(uuid, challenge.id)) + " / " + service.goal(challenge);
+			String gate = service.dimensionHint(challenge);
+			if (!gate.isEmpty() && !service.isDone(uuid, challenge.id) && service.pendingOf(uuid, challenge.id) == 0) status = gate;
 			long goal = Math.max(1, service.goal(challenge));
 			long progress = cooldown > 0 || service.isDone(uuid, challenge.id)
-					? goal : Math.min(goal, service.progressOf(uuid, challenge.id));
+					? goal : Math.max(0, Math.min(goal, service.progressOf(uuid, challenge.id)));
 			canvas.panel(x + 21, y + 91, 245, 8, .014, BAR);
 			if (progress > 0) canvas.panel(x + 21, y + 91, (int) (245L * progress / goal), 8, .016, PRIMARY);
 			right(x + 470, y + 95, status, 15, SUBTLE);

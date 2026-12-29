@@ -13,25 +13,26 @@ import java.util.List;
 public final class ChallengesGui extends MenuGui {
 	private final ChallengeService service;
 	private final EconomyService economy;
+	private static final int PAGE_SIZE = 18;
+	private final int page;
+	private final int lastPage;
 
-	private ChallengesGui(ServerPlayer player, ChallengeService service, EconomyService economy) {
-		super(player, rowsFor(service.config().challenges.size()));
+	private ChallengesGui(ServerPlayer player, ChallengeService service, EconomyService economy, int requested) {
+		super(player, 3);
+		lastPage = Math.max(0, (service.config().challenges.size() - 1) / PAGE_SIZE);
+		page = Math.max(0, Math.min(lastPage, requested));
 		this.service = service;
 		this.economy = economy;
 		fill();
 	}
 
 	public static void open(ServerPlayer player, ChallengeService service, EconomyService economy) {
-		new ChallengesGui(player, service, economy).open();
-	}
-
-	private static int rowsFor(int entries) {
-		return Math.min(6, 1 + (Math.max(1, entries) + 8) / 9);
+		new ChallengesGui(player, service, economy, 0).open();
 	}
 
 	@Override
 	protected Component title() {
-		return styledTitle(fitTitle("Challenges",
+		return styledTitle(fitTitle("Challenges " + (page + 1) + "/" + (lastPage + 1),
 				"\u00b7 " + dev.easyeconomy.economy.EconomyCore.compact(balanceForTitle())));
 	}
 
@@ -47,17 +48,17 @@ public final class ChallengesGui extends MenuGui {
 
 	@Override
 	protected void reopenSelf() {
-		open(player, service, economy);
+		new ChallengesGui(player, service, economy, page).open();
 	}
 
 	private void fill() {
 		List<ChallengeConfig.Challenge> challenges = service.config().challenges;
-		for (int i = 0; i < challenges.size(); i++) {
-			ChallengeConfig.Challenge c = challenges.get(i);
+		for (int i = 0; i < PAGE_SIZE && page * PAGE_SIZE + i < challenges.size(); i++) {
+			ChallengeConfig.Challenge c = challenges.get(page * PAGE_SIZE + i);
 			List<String> lore = new ArrayList<>();
-			if (!c.description.isEmpty()) {
-				lore.add(c.description);
-			}
+			String gate = service.dimensionHint(c);
+			if (!gate.isEmpty() && !service.isDone(player.getUUID(), c.id)) lore.add(gate);
+			if (!c.description.isEmpty()) lore.add(c.description);
 			lore.add("Reward: " + economy.format(c.reward) + ".");
 			long pending = service.pendingOf(player.getUUID(), c.id);
 			if (pending > 0) {
@@ -76,11 +77,14 @@ public final class ChallengesGui extends MenuGui {
 			}
 			set(i, MenuGui.display(service.iconOf(c), c.name, lore));
 		}
+		if (page > 0) set(18, MenuGui.display(net.minecraft.world.item.Items.ARROW, "Previous page", List.of()));
+		if (page < lastPage) set(26, MenuGui.display(net.minecraft.world.item.Items.ARROW, "Next page", List.of()));
 	}
 
 	@Override
 	protected void onClick(int slot, int button, ContainerInput input) {
-		// reopen so the progress lore and the title balance both refresh
-		reopenSelf();
+		if (slot == 18 && page > 0) new ChallengesGui(player, service, economy, page - 1).open();
+		else if (slot == 26 && page < lastPage) new ChallengesGui(player, service, economy, page + 1).open();
+		else if (slot < PAGE_SIZE) reopenSelf();
 	}
 }
