@@ -40,7 +40,7 @@ public final class ChallengesGui extends MenuGui {
 
 	@Override
 	protected Component title() {
-		return styledTitle(fitTitle(track == ChallengeTrack.ALL ? "Challenges" : track.title + " challenges",
+		return styledTitle(fitTitle(track == ChallengeTrack.ALL ? "Challenges" : track.title,
 				"\u00b7 " + dev.easyeconomy.economy.EconomyCore.compact(balanceForTitle())));
 	}
 
@@ -64,7 +64,7 @@ public final class ChallengesGui extends MenuGui {
 	@Override
 	protected String formContent() {
 		String gate = service.dimensionHint(track.dimension);
-		return super.formContent() + "\n" + pageLabel() + (gate.isEmpty() ? "" : "\n" + gate);
+		return super.formContent() + "\n" + (track == ChallengeTrack.ALL ? "" : track.title + " challenges\n") + pageLabel() + (gate.isEmpty() ? "" : "\n" + gate);
 	}
 
 	@Override
