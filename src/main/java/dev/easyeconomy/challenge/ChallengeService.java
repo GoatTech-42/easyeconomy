@@ -117,8 +117,12 @@ public final class ChallengeService {
 	}
 
 	public String dimensionHint(ChallengeConfig.Challenge c) {
-		return server == null || c.dimension == null || c.dimension.isBlank() ? ""
-				: DimensionAccess.hint(server, c.dimension);
+		return dimensionHint(c.dimension);
+	}
+
+	public String dimensionHint(String dimension) {
+		return server == null || dimension == null || dimension.isBlank() ? ""
+				: DimensionAccess.hint(server, dimension);
 	}
 
 	private void poll(MinecraftServer server) {

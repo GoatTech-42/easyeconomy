@@ -33,7 +33,7 @@ base { archivesName = "easyeconomy" }
 // The economy core is plain java with no minecraft imports, so it is tested
 // by a plain java main, not a framework test.
 def compileCoreTests = tasks.register('compileCoreTests', JavaCompile) {
-	source = files('tools/core-tests/TestEconomyCore.java', 'tools/core-tests/TestBalanceBoard.java', 'tools/core-tests/TestPShopTx.java', 'tools/core-tests/TestBedrockPack.java', 'tools/core-tests/TestGuiIconCoverage.java', 'tools/core-tests/TestConfigRules.java', 'tools/core-tests/TestShopRules.java', 'tools/core-tests/PerfCore.java', 'tools/core-tests/TestBedrockForms.java', 'tools/core-tests/dev/easyeconomy/forms/CumulusRenderProbe.java')
+	source = files('tools/core-tests/TestEconomyCore.java', 'tools/core-tests/TestBalanceBoard.java', 'tools/core-tests/TestChallengeTracks.java', 'tools/core-tests/TestPShopTx.java', 'tools/core-tests/TestBedrockPack.java', 'tools/core-tests/TestGuiIconCoverage.java', 'tools/core-tests/TestConfigRules.java', 'tools/core-tests/TestShopRules.java', 'tools/core-tests/PerfCore.java', 'tools/core-tests/TestBedrockForms.java', 'tools/core-tests/dev/easyeconomy/forms/CumulusRenderProbe.java')
 	classpath = sourceSets.main.output + configurations.compileClasspath
 	destinationDirectory = layout.buildDirectory.dir('classes/coreTests')
 	dependsOn tasks.named('classes')
@@ -96,7 +96,14 @@ def testBalanceBoard = tasks.register('testBalanceBoard', JavaExec) {
 	classpath = files(compileCoreTests.flatMap { it.destinationDirectory }) + sourceSets.main.output
 	mainClass = 'TestBalanceBoard'
 }
-tasks.named('check') { dependsOn testBalanceBoard; dependsOn testCoreTests; dependsOn testPShopTx; dependsOn testBedrockPack; dependsOn testGuiIconCoverage; dependsOn testConfigRules; dependsOn testShopRules; dependsOn testBedrockForms }
+def testChallengeTracks = tasks.register('testChallengeTracks', JavaExec) {
+	group = 'verification'
+	description = 'Checks that dimension tracks keep entries in order without hiding custom tracks.'
+	dependsOn compileCoreTests
+	classpath = files(compileCoreTests.flatMap { it.destinationDirectory }) + sourceSets.main.output
+	mainClass = 'TestChallengeTracks'
+}
+tasks.named('check') { dependsOn testChallengeTracks; dependsOn testBalanceBoard; dependsOn testCoreTests; dependsOn testPShopTx; dependsOn testBedrockPack; dependsOn testGuiIconCoverage; dependsOn testConfigRules; dependsOn testShopRules; dependsOn testBedrockForms }
 
 def perfCore = tasks.register('perfCore', JavaExec) {
 	group = 'verification'
