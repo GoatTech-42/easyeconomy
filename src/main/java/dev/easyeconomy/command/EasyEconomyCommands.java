@@ -64,6 +64,16 @@ public final class EasyEconomyCommands {
 				.executes(ctx -> depositHand(ctx.getSource(), eco))
 				.then(Commands.literal("all")
 						.executes(ctx -> depositAll(ctx.getSource(), eco))));
+		for (String alias : java.util.List.of("baltop", "leaderboard")) {
+			dispatcher.register(Commands.literal(alias).executes(ctx -> {
+				var player = ctx.getSource().getPlayerOrException();
+				if (!WorldMenu.tryOpen(player, WorldMenu.Tab.LEADERBOARD)) {
+					dev.easyeconomy.gui.LeaderboardGui.open(player, eco, 0);
+				}
+				return 1;
+			}));
+		}
+
 		dispatcher.register(Commands.literal("shop")
 				.executes(ctx -> {
 					var player = ctx.getSource().getPlayerOrException();

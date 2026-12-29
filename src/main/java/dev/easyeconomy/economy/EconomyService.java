@@ -47,6 +47,19 @@ public final class EconomyService {
 	}
 
 
+	public java.util.List<BalanceBoard.Row> leaderboard(net.minecraft.server.MinecraftServer server) {
+		var balances = core.snapshot();
+		for (var online : server.getPlayerList().getPlayers()) {
+			balances.putIfAbsent(online.getUUID(), core.startingBalance());
+		}
+		return BalanceBoard.rank(balances, id -> {
+			var online = server.getPlayerList().getPlayer(id);
+			if (online != null) return online.getGameProfile().name();
+			return server.services().nameToIdCache().get(id)
+					.map(net.minecraft.server.players.NameAndId::name).orElse(null);
+		});
+	}
+
 	public void changed() {
 		dirty = true;
 	}

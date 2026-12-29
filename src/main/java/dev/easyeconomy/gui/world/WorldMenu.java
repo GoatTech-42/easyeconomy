@@ -47,7 +47,7 @@ public final class WorldMenu {
 	private final PrivateDisplays displays;
 	private final WorldCanvas canvas;
 	private final List<Target> targets = new ArrayList<>();
-	public enum Tab { SHOP, MARKET, SELL, CHALLENGES, ADMIN }
+	public enum Tab { SHOP, MARKET, SELL, CHALLENGES, ADMIN, LEADERBOARD }
 	private Tab tab = Tab.SHOP;
 	private int quantity = 1;
 	private Runnable reviewAction;
@@ -88,6 +88,7 @@ public final class WorldMenu {
 	private int itemPage;
 	private int categoryPage;
 	private int challengePage;
+	private int leaderboardPage;
 	private long lastClick;
 	private long expires;
 
@@ -243,8 +244,10 @@ public final class WorldMenu {
 		canvas.panel(0, 0, 1040, 588, 0, BACKPLATE);
 		canvas.icon(46, 42, .013, 32, new ItemStack(Items.GOLD_NUGGET));
 		left(66, 42, "EasyEconomy", 25, WHITE);
-		canvas.icon(249, 42, .019, 22, new ItemStack(Items.GOLD_NUGGET));
-		left(264, 43, dev.easyeconomy.economy.EconomyCore.compact(balance()), 20, WHITE);
+		if (reviewAction == null && saveNumber == null) {
+			button(237, 22, 138, 42, "Top · " + dev.easyeconomy.economy.EconomyCore.compact(balance()),
+					tab == Tab.LEADERBOARD, () -> choose(Tab.LEADERBOARD));
+		}
 		button(957, 22, 55, 42, "×", false, () -> close(player));
 		if (reviewAction != null) {
 			renderReview();
@@ -261,6 +264,7 @@ public final class WorldMenu {
 				case SELL -> renderSell();
 				case MARKET -> { if (listView) renderList(); else renderMarket(); }
 				case CHALLENGES -> renderChallenges();
+				case LEADERBOARD -> renderLeaderboard();
 				case ADMIN -> renderAdmin();
 			}
 		}
@@ -910,6 +914,25 @@ public final class WorldMenu {
 					marketPage = 0;
 				}
 			}));
+	}
+
+	private void renderLeaderboard() {
+		var rows = EasyEconomyMod.economy().leaderboard(level.getServer());
+		var me = rows.stream().filter(row -> row.id().equals(player.getUUID())).findFirst().orElse(null);
+		left(23, 107, "Wallet balance leaderboard", 28, WHITE);
+		right(1014, 107, me == null ? "Your rank: unranked" : "Your rank: #" + me.rank(), 19, SUBTLE);
+		leaderboardPage = page(leaderboardPage, rows.size(), 6);
+		if (rows.isEmpty()) text(520, 286, "No ranked accounts yet", 22, SUBTLE);
+		for (int i = 0; i < 6 && leaderboardPage * 6 + i < rows.size(); i++) {
+			var row = rows.get(leaderboardPage * 6 + i);
+			int x = 23 + (i % 2) * 500, y = 139 + (i / 2) * 129;
+			boolean yours = row.id().equals(player.getUUID());
+			canvas.panel(x, y, 491, 117, .007, yours ? SELECTED : TILE);
+			text(x + 54, y + 50, "#" + row.rank(), 26, WHITE);
+			left(x + 106, y + 35, WorldAssets.fit(yours ? row.name() + " (you)" : row.name(), 350, 22), 22, WHITE);
+			left(x + 106, y + 78, WorldAssets.fit(coins(row.balance()), 350, 24), 24, SUBTLE);
+		}
+		pager(343, 530, 354, leaderboardPage, rows.size(), 6, p -> leaderboardPage = p);
 	}
 
 	private void renderChallenges() {
