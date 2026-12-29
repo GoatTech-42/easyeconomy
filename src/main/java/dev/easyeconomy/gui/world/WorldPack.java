@@ -27,16 +27,14 @@ public final class WorldPack {
 		}
 	}
 
-	/** True when the client reports the server's resource pack as loaded, whichever file it is. */
-	public static boolean serverPackLoaded(ServerPlayer player) {
-		return player.connection != null
-				&& LOADED.containsKey(((ConnectionView) player.connection).easyeconomy$connection());
+	/** True only when the player reports loading this server build's EasyEconomy pack. */
+	public static boolean matchingPackLoaded(ServerPlayer player) {
+		var pack = EasyEconomyMod.pack();
+		if (pack == null || player.connection == null || Bedrock.isBedrock(player.getUUID())) return false;
+		return pack.sha1().equalsIgnoreCase(LOADED.get(((ConnectionView) player.connection).easyeconomy$connection()));
 	}
 
 	public static boolean loaded(ServerPlayer player) {
-		var pack = EasyEconomyMod.pack();
-		if (pack == null || player.connection == null || Bedrock.isBedrock(player.getUUID())
-				|| !dev.easyeconomy.util.ClientSupport.nativeVersion(player.getUUID())) return false;
-		return pack.sha1().equalsIgnoreCase(LOADED.get(((ConnectionView) player.connection).easyeconomy$connection()));
+		return dev.easyeconomy.util.ClientSupport.nativeVersion(player.getUUID()) && matchingPackLoaded(player);
 	}
 }

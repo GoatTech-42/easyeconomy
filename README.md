@@ -23,7 +23,7 @@ config.json). the gui theme is separate and stays optional.
 
 ## floating Java menus
 
-`worldMenus` defaults to `true`. Host the generated `easyeconomy-pack.zip` from the server's `easyeconomy/` directory, set `resource-pack` and `resource-pack-sha1` in `server.properties` to its URL and the hash logged at startup, then restart. Players can decline the pack (`require-resource-pack=false`); those players get the classic menus. The matching server pack has to report that it loaded. A client-only pack by itself doesn't switch menus.
+`worldMenus` defaults to `true`. Host the generated `easyeconomy-pack.zip` from the server's `easyeconomy/` directory, set `resource-pack` and `resource-pack-sha1` in `server.properties` to its URL and the hash logged at startup, then restart. Players can decline the pack (`require-resource-pack=false`); those players get the classic menus. The matching server pack has to report that it loaded. A client-only pack by itself doesn't switch menus. The textured chest skin also requires the matching server pack; if it is absent, has a different hash, or could not load, the chest uses normal Minecraft items and text.
 
 Aim at a button and click. Sneak or click the close button to leave. The menu is anchored in the world in front of you, so make some room before opening it; the stock Java crosshair remains your aim point. The server doesn't move your player or change your game mode. Buy and sell actions show the exact total before you confirm. Admins can open the Shop and Settings tabs with `/easyeconomy config`. Text settings and item IDs use a short private in-game chat prompt, while prices, limits and toggles have controls in the menu.
 

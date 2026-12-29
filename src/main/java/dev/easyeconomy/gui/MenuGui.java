@@ -318,10 +318,7 @@ public abstract class MenuGui {
 		// glyphs: too old, or it did not load the server's resource pack
 		int protocol = dev.easyeconomy.util.ClientSupport.protocol(player.getUUID());
 		if (protocol < dev.easyeconomy.util.ClientSupport.SKIN_MIN_PROTOCOL) return false;
-		if (player.level().getServer().getServerResourcePack().isEmpty()) {
-			return protocol == dev.easyeconomy.util.ClientSupport.serverProtocol();
-		}
-		return dev.easyeconomy.gui.world.WorldPack.serverPackLoaded(player);
+		return dev.easyeconomy.gui.world.WorldPack.matchingPackLoaded(player);
 	}
 
 	protected abstract void onClick(int slot, int button, ContainerInput input);
