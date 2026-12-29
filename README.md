@@ -55,7 +55,9 @@ drop the jar into `mods/` next to fabric api, start the server once, then edit
 `config/easyeconomy/config.json`. shop items live in `config/easyeconomy/shop.json`,
 challenges in `config/easyeconomy/challenges.json`.
 A challenge can name a related Minecraft dimension in its optional `dimension`
-field, for example `minecraft:the_end`. Its menu entry can then display the
+field, for example `minecraft:the_end`. Catalogs that cover multiple tracks get
+All, Overworld, Nether and End views when populated. Locked tracks stay
+viewable. Their menus display the
 portal status read from Disable Dimensions v0.12. Conditional gates are labeled
 "Portal rules apply". This hint does not change portal rules or decide whether
 a challenge reward is earned.

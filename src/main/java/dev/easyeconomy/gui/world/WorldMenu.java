@@ -2,6 +2,7 @@ package dev.easyeconomy.gui.world;
 
 import dev.easyeconomy.EasyEconomyMod;
 import dev.easyeconomy.challenge.ChallengeConfig;
+import dev.easyeconomy.challenge.ChallengeTrack;
 import dev.easyeconomy.admin.AdminConfigGui;
 import dev.easyeconomy.config.ConfigManager;
 import dev.easyeconomy.config.ConfigRules;
@@ -88,6 +89,7 @@ public final class WorldMenu {
 	private int itemPage;
 	private int categoryPage;
 	private int challengePage;
+	private ChallengeTrack challengeTrack = ChallengeTrack.ALL;
 	private int leaderboardPage;
 	private long lastClick;
 	private long expires;
@@ -937,9 +939,21 @@ public final class WorldMenu {
 
 	private void renderChallenges() {
 		var service = EasyEconomyMod.challenges();
-		var challenges = service.config().challenges;
+		var catalog = service.config().challenges;
+		var tracks = ChallengeTrack.visible(catalog);
+		if (!tracks.contains(challengeTrack)) challengeTrack = ChallengeTrack.ALL;
+		var challenges = challengeTrack.filter(catalog);
 		var uuid = player.getUUID();
 		left(23, 107, "Challenges", 28, WHITE);
+		if (tracks.size() > 1) for (int i = 0; i < tracks.size(); i++) {
+			var choice = tracks.get(i);
+			String gate = service.dimensionHint(choice.dimension);
+			String label = choice.title + (gate.equals("Portal access locked") ? " · Locked" : gate.isEmpty() ? "" : " · Rules");
+			button(310 + i * 176, 88, 162, 35, label, choice == challengeTrack, () -> {
+				challengeTrack = choice;
+				challengePage = 0;
+			});
+		}
 		challengePage = page(challengePage, challenges.size(), 6);
 		for (int i = 0; i < 6 && challengePage * 6 + i < challenges.size(); i++) {
 			ChallengeConfig.Challenge challenge = challenges.get(challengePage * 6 + i);
