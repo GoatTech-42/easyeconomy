@@ -55,6 +55,13 @@ the mod behaves identically and simply skips that log line.
 drop the jar into `mods/` next to fabric api, start the server once, then edit
 `config/easyeconomy/config.json`. shop items live in `config/easyeconomy/shop.json`,
 challenges in `config/easyeconomy/challenges.json`.
+`obtain` challenges count items collected from eligible block, mob or fishing loot, not
+ordinary inventory drops or crafting. `mine` challenges count natural blocks, or
+crops harvested at maturity. The server records block placement starting with
+this version; existing blocks have no placement history. On upgrade, unfinished
+`obtain` and `mine` progress from the old stat system resets. Completed goals,
+cooldowns and earned pending rewards are kept.
+
 A challenge can name a related Minecraft dimension in its optional `dimension`
 field, for example `minecraft:the_end`. Catalogs that cover multiple tracks get
 All, Overworld, Nether and End views when populated. Locked tracks stay
@@ -127,7 +134,7 @@ build machine, yours will differ):
 - full account save with fsync: ~1.4 ms at 1,000 accounts, ~11 ms at 10,000
 - ~4m currency splits/sec
 
-challenge progress polls stats once per second per online player, a handful
+stat-based challenge progress polls once per second per online player, a handful
 of map lookups per challenge. by design the economy should not show up in
 your tps; that is a design assertion from the workload shape, not a
 measured guarantee.
@@ -142,7 +149,7 @@ every feature claim above is backed by a test you can run:
 | crash-safe player shops | `gradle check`: 179 transaction assertions - a crash injected at every step of list/buy/cancel, restart + recovery, forced write failures, recovery crashing mid-refund, refund flush failure with same-process retry, seller-unable-to-cover refund, silent player-save failure, full inventory, unreadable-journal gate |
 | currency forgery rejected | integration: anvil-renamed "coin" and tag-forged wrong-base item both rejected |
 | shop, sell, limits, guis | integration: real chest-menu clicks through every flow |
-| challenges pay out | integration: stat injection completes kill + obtain challenges; a reward earned at full balance goes pending and pays when there is room |
+| challenges pay out | integration: kill stat and eligible loot pickup complete challenges; a reward earned at full balance goes pending and pays when there is room |
 | state survives restart | integration verify phase: balances, buy limits, challenge progress, escrow |
 | performance numbers | `gradle perfCore` re-runs them |
 
@@ -179,7 +186,7 @@ a jvm flag and never active in normal play.
   guarantees above no longer hold in the degraded mode.
 - the automatic pack download goes over the Minecraft port, so it can't work
   through a Velocity or BungeeCord proxy. set `packUrl` there.
-- challenge progress polls stats once per second, so rewards land up to a
+- stat-based challenge progress polls once per second, so rewards land up to a
   second late. progress only counts what happens after a player is first
   seen; existing stats never complete a challenge.
 - playtime challenges count minutes played since first join.

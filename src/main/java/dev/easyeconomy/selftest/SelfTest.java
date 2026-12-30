@@ -1811,18 +1811,91 @@ public final class SelfTest {
 			ChallengeService challenges = EasyEconomyMod.challenges();
 			check("zombie slayer complete", challenges.isDone(b.getUUID(), "zombie-slayer"));
 			check("challenge paid", bal(b) == 115);
-			b.awardStat(Stats.ITEM_PICKED_UP.get(Items.WITHER_SKELETON_SKULL), 1);
+			// An ordinary inventory transfer does not qualify for an obtain reward.
+			var level = (net.minecraft.server.level.ServerLevel) b.level();
+			var ordinary = new net.minecraft.world.entity.item.ItemEntity(level, b.getX(), b.getY(), b.getZ(),
+					new ItemStack(Items.WITHER_SKELETON_SKULL));
+			ordinary.playerTouch(b);
+			check("ordinary pickup pays nothing", bal(b) == 115);
+			var loot = new net.minecraft.world.entity.item.ItemEntity(level, b.getX(), b.getY(), b.getZ(),
+					new ItemStack(Items.WITHER_SKELETON_SKULL));
+			dev.easyeconomy.challenge.ChallengeSources.markLoot(loot);
+			check("eligible drop carries provenance", dev.easyeconomy.challenge.ChallengeSources.isWorldLoot(loot));
+			loot.playerTouch(b);
 		});
 		stages.put(180, () -> {
 			ChallengeService challenges = EasyEconomyMod.challenges();
 			check("wither skull complete", challenges.cooldownLeft(b.getUUID(), "wither-skull") > 0);
 			check("obtain challenge paid", bal(b) == 145);
 		});
+		stages.put(181, () -> {
+			Path file = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("easyeconomy/challenges.json");
+			String existing;
+			try {
+				existing = Files.readString(file);
+			} catch (Exception e) {
+				throw new IllegalStateException(e);
+			}
+			var challenges = EasyEconomyMod.challenges();
+			try {
+				Files.writeString(file, """
+						{"challenges":[{"id":"fixture-ore","target":"minecraft:raw_iron","type":"obtain","count":50,"reward":1}]}
+						""");
+				challenges.load();
+				var level = (net.minecraft.server.level.ServerLevel) b.level();
+				var ore = net.minecraft.world.level.block.Blocks.IRON_ORE.defaultBlockState();
+				var pos = new net.minecraft.core.BlockPos(20, 101, 20);
+				var tool = new ItemStack(Items.DIAMOND_PICKAXE);
+				net.minecraft.world.level.block.Block.dropResources(ore, level, pos, null, b, tool);
+				var drop = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+						new net.minecraft.world.phys.AABB(pos).inflate(2)).stream()
+						.filter(item -> item.getItem().is(Items.RAW_IRON)).findFirst().orElseThrow();
+				check("eligible block loot gets provenance", dev.easyeconomy.challenge.ChallengeSources.isWorldLoot(drop));
+				int count = drop.getItem().getCount();
+				drop.setNoPickUpDelay();
+				drop.playerTouch(b);
+				check("pickup credits exact quantity of world loot", challenges.progressOf(b.getUUID(), "fixture-ore") == count);
+			} catch (Exception e) {
+				throw new IllegalStateException(e);
+			} finally {
+				try {
+					Files.writeString(file, existing);
+					challenges.load();
+				} catch (Exception e) {
+					throw new IllegalStateException(e);
+				}
+			}
+		});
 		stages.put(185, () -> {
 			// fill the balance to the cap, then complete a challenge: the
 			// reward must not vanish, it must go pending
 			console("eco set itest_b 1000000000");
-			b.awardStat(Stats.BLOCK_MINED.get(net.minecraft.world.level.block.Blocks.DIAMOND_ORE), 32);
+			// Natural ore fixtures exercise the real survival harvest path.
+			var level = (net.minecraft.server.level.ServerLevel) b.level();
+			var ore = net.minecraft.world.level.block.Blocks.DIAMOND_ORE.defaultBlockState();
+			var pos = new net.minecraft.core.BlockPos(20, 100, 20);
+			var hand = b.getMainHandItem().copy();
+			b.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_PICKAXE));
+			var placed = pos.above(3);
+			var placement = new net.minecraft.world.item.context.BlockPlaceContext(b, net.minecraft.world.InteractionHand.MAIN_HAND,
+					new ItemStack(Items.DIAMOND_ORE), new net.minecraft.world.phys.BlockHitResult(
+							net.minecraft.world.phys.Vec3.atCenterOf(placed), net.minecraft.core.Direction.UP, placed, false));
+			check("placement fixture", ((net.minecraft.world.item.BlockItem) Items.DIAMOND_ORE).place(placement).consumesAction());
+			check("placed ore is ineligible", !dev.easyeconomy.challenge.ChallengeSources.eligibleBlock(level, placed, ore));
+			check("ineligible ore still harvests", b.gameMode.destroyBlock(placed));
+			check("no challenge progress for placed ore", EasyEconomyMod.challenges().progressOf(b.getUUID(), "diamond-miner") == 0);
+			var crop = (net.minecraft.world.level.block.CropBlock) net.minecraft.world.level.block.Blocks.WHEAT;
+			check("seedling ineligible", !dev.easyeconomy.challenge.ChallengeSources.eligibleBlock(level, placed, crop.defaultBlockState()));
+			check("ripe crop eligible", dev.easyeconomy.challenge.ChallengeSources.eligibleBlock(level, placed, crop.getStateForAge(crop.getMaxAge())));
+			// Leave one marked block in this chunk for the restart check.
+			level.setBlock(placed, ore, 3);
+			dev.easyeconomy.challenge.ChallengeSources.markPlacement(level, placed);
+			for (int i = 0; i < 32; i++) {
+				var here = pos.offset(i % 8, 0, i / 8);
+				level.setBlock(here, ore, 3);
+				check("fixture ore harvested", b.gameMode.destroyBlock(here));
+			}
+			b.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, hand);
 		});
 		stages.put(220, () -> {
 			ChallengeService challenges = EasyEconomyMod.challenges();
@@ -2494,6 +2567,10 @@ public final class SelfTest {
 				check("balance B survived restart", eco.core().balance(uuidB) == balB);
 				var netherite = EasyEconomyMod.shop().config().categories.get(0).items.get(1);
 				check("buy limit survived restart", EasyEconomyMod.shop().limitRemaining(uuidA, netherite) == 0);
+				var marked = new net.minecraft.core.BlockPos(20, 103, 20);
+				var state = server.overworld().getBlockState(marked);
+				check("placement provenance survived restart", state.is(net.minecraft.world.level.block.Blocks.DIAMOND_ORE)
+						&& !dev.easyeconomy.challenge.ChallengeSources.eligibleBlock(server.overworld(), marked, state));
 				check("challenge state survived restart", EasyEconomyMod.challenges().isDone(uuidB, "zombie-slayer"));
 				check("challenge cooldown survived restart", EasyEconomyMod.challenges().cooldownLeft(uuidB, "wither-skull") > 0);
 				var survivors = EasyEconomyMod.playerShop().all();
