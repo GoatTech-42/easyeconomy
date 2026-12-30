@@ -98,8 +98,8 @@ sell it at that entry's price. shift-left-click also sells matching plain
 stacks from the hotbar and main inventory. offhand and armor are never swept.
 right-click, drag, number-key, drop and double-click inputs do not sell.
 coins and items with extra components, names, enchantments or container
-contents are not sold through the gui. damaged items are refused, including
-by /sell. repair them first. default-denomination coins issued before this
+contents are not sold to the server, by the gui or /sell. damaged items are
+refused too. repair them first. default-denomination coins issued before this
 release still stack with new coins; legacy custom-denomination coins may
 need separate inventory slots.
 

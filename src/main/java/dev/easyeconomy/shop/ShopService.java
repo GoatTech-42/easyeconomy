@@ -237,6 +237,10 @@ public final class ShopService {
 		if (held.isDamaged()) {
 			return new SellOutcome(SellResult.DAMAGED, 0, 0);
 		}
+		// names, enchantments, contents and other extras are never sold at the plain price
+		if (!ItemStack.isSameItemSameComponents(held, new ItemStack(held.getItem()))) {
+			return new SellOutcome(SellResult.NOT_PLAIN, 0, 0);
+		}
 		ShopConfig.Entry match = null;
 		for (ShopConfig.Category cat : config.categories) {
 			for (ShopConfig.Entry e : cat.items) {
@@ -278,6 +282,10 @@ public final class ShopService {
 		// entry-specific lookup
 		if (held.isDamaged()) {
 			return new SellOutcome(SellResult.DAMAGED, 0, 0);
+		}
+		// names, enchantments, contents and other extras are never sold at the plain price
+		if (!ItemStack.isSameItemSameComponents(held, new ItemStack(held.getItem()))) {
+			return new SellOutcome(SellResult.NOT_PLAIN, 0, 0);
 		}
 		if (entry.sellPrice <= 0 || !id.toString().equals(entry.item)) {
 			return new SellOutcome(SellResult.NO_PRICE, 0, 0);
@@ -403,7 +411,7 @@ public final class ShopService {
 		}
 	}
 
-	public enum SellResult { OK, NO_ITEM, NO_PRICE, IS_CURRENCY, DAMAGED, OVER_MAX, FAILED, LIMIT_REACHED }
+	public enum SellResult { OK, NO_ITEM, NO_PRICE, IS_CURRENCY, DAMAGED, NOT_PLAIN, OVER_MAX, FAILED, LIMIT_REACHED }
 
 	public record SellOutcome(SellResult result, long value, int count) {
 	}
