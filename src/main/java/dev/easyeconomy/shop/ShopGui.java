@@ -240,6 +240,14 @@ public final class ShopGui extends MenuGui {
 				}
 			}
 		}
+		net.minecraft.world.item.ItemStack combined = taken.copy();
+		combined.setCount(total);
+		var initial = shop.quoteSale(player, combined, entry);
+		if (initial.result() != ShopService.SellResult.OK) {
+			player.sendSystemMessage(Component.literal(saleFailure(initial)));
+			return;
+		}
+		var snapshot = shop.config();
 		var saleMenu = player.containerMenu;
 		try (var trade = dev.easyeconomy.util.SourceCheckpoint.begin(player.level().getServer())) {
 			String checkpoint = trade.error();
@@ -251,6 +259,12 @@ public final class ShopGui extends MenuGui {
 			for (int i = 0; i < takenSlots.size(); i++) {
 				if (!net.minecraft.world.item.ItemStack.matches(takenStacks.get(i), player.getInventory().getItem(takenSlots.get(i)))) return;
 			}
+			var current = shop.quoteSale(player, combined, entry);
+			if (snapshot != shop.config() || !current.equals(initial)) {
+				player.sendSystemMessage(Component.literal(current.result() == ShopService.SellResult.OK
+						? "The sale changed. No items sold." : saleFailure(current)));
+				return;
+			}
 			player.containerMenu.setCarried(net.minecraft.world.item.ItemStack.EMPTY);
 			for (int slot : takenSlots) {
 				player.getInventory().setItem(slot, net.minecraft.world.item.ItemStack.EMPTY);
@@ -261,8 +275,6 @@ public final class ShopGui extends MenuGui {
 				player.sendSystemMessage(Component.literal("could not save your inventory; nothing sold"));
 				return;
 			}
-			net.minecraft.world.item.ItemStack combined = taken.copy();
-			combined.setCount(total);
 			ShopService.SellOutcome outcome = shop.sell(player, combined, entry);
 			if (outcome.result() == ShopService.SellResult.OK && !saveMoney()) {
 				dev.easyeconomy.economy.EconomyCore.Result undo = economy.core().withdraw(player.getUUID(), outcome.value(), "sell-unwind");
@@ -279,22 +291,25 @@ public final class ShopGui extends MenuGui {
 							player.getUUID());
 				}
 			}
-			switch (outcome.result()) {
-				case OK -> {
-					player.sendSystemMessage(Component
-							.literal("sold " + outcome.count() + " for " + economy.format(outcome.value())));
-					// reopen so the title balance refreshes
-					reopenSelf();
-				}
-				case LIMIT_REACHED -> player.sendSystemMessage(Component.literal("you can sell " + outcome.count() + " more of that today"));
-				case FAILED -> player.sendSystemMessage(Component.literal("could not save your balance; item returned"));
-				case OVER_MAX -> player.sendSystemMessage(Component.literal("that would put you over the max balance"));
-				case IS_CURRENCY -> player.sendSystemMessage(Component.literal("that's currency - use /deposit"));
-				case DAMAGED -> player.sendSystemMessage(Component.literal("the server doesn't buy damaged goods"));
-				case NO_PRICE -> player.sendSystemMessage(Component.literal("the server doesn't buy that"));
-				default -> player.sendSystemMessage(Component.literal("can't sell that"));
+			if (outcome.result() == ShopService.SellResult.OK) {
+				player.sendSystemMessage(Component.literal("sold " + outcome.count() + " for " + economy.format(outcome.value())));
+				reopenSelf();
+			} else {
+				player.sendSystemMessage(Component.literal(saleFailure(outcome)));
 			}
 		}
+	}
+
+	private static String saleFailure(ShopService.SellOutcome quote) {
+		return switch (quote.result()) {
+			case LIMIT_REACHED -> "you can sell " + quote.count() + " more of that today";
+			case FAILED -> "could not save your balance; item returned";
+			case OVER_MAX -> "that would put you over the max balance";
+			case IS_CURRENCY -> "that's currency - use /deposit";
+			case DAMAGED -> "the server doesn't buy damaged goods";
+			case NO_PRICE -> "the server doesn't buy that";
+			default -> "can't sell that";
+		};
 	}
 
 	// Puts an aborted sale's stacks back: the carried one on the cursor and
