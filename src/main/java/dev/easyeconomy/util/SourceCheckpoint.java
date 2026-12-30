@@ -69,8 +69,10 @@ public final class SourceCheckpoint {
 				&& System.nanoTime() - lastCompleted < MIN_INTERVAL_NANOS) return new Trade(server, BUSY);
 		saving = true;
 		try {
-			// Flush dirty chunks and entities before persisting any player file.
-			// A returned flush and the error hooks are not a joint storage commit.
+			// Match vanilla save-all order before trade effects: checkpoint
+			// all online inventories, then flush dirty chunks and entities.
+			// This is not atomic if interrupted between independent stores.
+			if (!PlayerSaves.saveForWorldCheckpoint(server)) return new Trade(server, UNAVAILABLE);
 			if (!server.saveAllChunks(true, true, false) || !writesAllowed(server)) return new Trade(server, UNAVAILABLE);
 			return active = new Trade(server, null);
 		} catch (RuntimeException ex) {
@@ -81,6 +83,10 @@ public final class SourceCheckpoint {
 			saving = false;
 			lastCompleted = System.nanoTime();
 		}
+	}
+
+	static boolean isBuildingWorldFlush(MinecraftServer server) {
+		return server != null && server.isSameThread() && saving && active == null;
 	}
 
 	static boolean hasCurrentWorldFlush(MinecraftServer server) {
