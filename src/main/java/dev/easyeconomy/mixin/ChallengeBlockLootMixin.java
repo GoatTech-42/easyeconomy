@@ -24,20 +24,6 @@ abstract class ChallengeBlockLootMixin {
 	@Unique private static final String EE_FOR_EACH = "Ljava/util/List;forEach(Ljava/util/function/Consumer;)V";
 	@Unique private static final String EE_DROP = "dropResources(Lnet/minecraft/world/level/block/state/BlockState;";
 
-	@WrapOperation(method = EE_DROP + "Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)V",
-			at = @At(value = "INVOKE", target = EE_FOR_EACH))
-	private static void ee$simple(List<ItemStack> drops, Consumer<ItemStack> consumer, Operation<Void> original,
-			BlockState state, Level level, BlockPos pos) {
-		ee$qualify(drops, consumer, original, state, level, pos);
-	}
-
-	@WrapOperation(method = EE_DROP + "Lnet/minecraft/world/level/LevelAccessor;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/entity/BlockEntity;)V",
-			at = @At(value = "INVOKE", target = EE_FOR_EACH))
-	private static void ee$access(List<ItemStack> drops, Consumer<ItemStack> consumer, Operation<Void> original,
-			BlockState state, LevelAccessor level, BlockPos pos, BlockEntity blockEntity) {
-		ee$qualify(drops, consumer, original, state, level, pos);
-	}
-
 	@WrapOperation(method = EE_DROP + "Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/entity/BlockEntity;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/item/ItemStack;)V",
 			at = @At(value = "INVOKE", target = EE_FOR_EACH))
 	private static void ee$tool(List<ItemStack> drops, Consumer<ItemStack> consumer, Operation<Void> original,
