@@ -534,6 +534,7 @@ public final class EasyEconomyCommands {
 			case NO_ITEM -> "hold an item to sell it";
 			case IS_CURRENCY -> "that's currency - use /deposit";
 			case DAMAGED -> "the server doesn't buy damaged goods";
+			case NOT_PLAIN -> "the server buys only plain items (no names, enchantments or contents)";
 			case NO_PRICE -> "the server doesn't buy that";
 			case OVER_MAX -> "that would put you over the max balance";
 			default -> "can't sell that";
