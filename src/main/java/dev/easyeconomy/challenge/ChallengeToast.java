@@ -8,9 +8,9 @@ import net.minecraft.advancements.AdvancementRequirements;
 import net.minecraft.advancements.AdvancementRewards;
 import net.minecraft.advancements.AdvancementType;
 import net.minecraft.advancements.DisplayInfo;
-import net.minecraft.advancements.triggers.CriteriaTriggers;
-import net.minecraft.advancements.triggers.Criterion;
-import net.minecraft.advancements.triggers.ImpossibleTrigger;
+import net.minecraft.advancements.CriteriaTriggers;
+import net.minecraft.advancements.Criterion;
+import net.minecraft.advancements.criterion.ImpossibleTrigger;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket;
 import net.minecraft.resources.Identifier;
@@ -77,7 +77,7 @@ public final class ChallengeToast {
 		pendingRemovals.removeIf(p -> p.player.equals(player.getUUID()) && p.id.equals(id));
 		player.connection.send(new ClientboundUpdateAdvancementsPacket(
 				false,
-				List.of(new ClientboundUpdateAdvancementsPacket.PositionedAdvancement(holder, 0.0f, 0.0f)),
+				List.of(holder),
 				Set.of(),
 				Map.of(id, progress),
 				false));

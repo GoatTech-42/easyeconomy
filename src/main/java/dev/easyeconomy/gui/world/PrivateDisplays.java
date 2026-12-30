@@ -15,7 +15,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.phys.Vec3;
@@ -61,7 +61,7 @@ public final class PrivateDisplays {
 		// see_through text is dropped by clients joining through ViaBackwards
 		data.putBoolean("see_through", false);
 		data.putBoolean("default_background", false);
-		add(new Display.TextDisplay(EntityTypes.TEXT_DISPLAY, viewer.level()), data, x, y, depth);
+		add(new Display.TextDisplay(EntityType.TEXT_DISPLAY, viewer.level()), data, x, y, depth);
 	}
 
 	public void item(double x, double y, double depth, float width, float height, float thickness, ItemStack stack) {
@@ -70,7 +70,7 @@ public final class PrivateDisplays {
 		CompoundTag data = flags(width * k, height * k, thickness);
 		data.store("item", ItemStack.CODEC, viewer.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE), stack.copyWithCount(1));
 		data.putString("item_display", "gui");
-		add(new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, viewer.level()), data, x, y, depth);
+		add(new Display.ItemDisplay(EntityType.ITEM_DISPLAY, viewer.level()), data, x, y, depth);
 	}
 
 	/**
@@ -86,13 +86,13 @@ public final class PrivateDisplays {
 				new Quaternionf(), new Vector3f(size, size, Math.min(size * 0.05f, 0.0018f)), new Quaternionf().rotationY((float) Math.PI)));
 		data.store("item", ItemStack.CODEC, viewer.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE), stack.copyWithCount(1));
 		data.putString("item_display", "gui");
-		add(new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, viewer.level()), data, x, y, depth);
+		add(new Display.ItemDisplay(EntityType.ITEM_DISPLAY, viewer.level()), data, x, y, depth);
 	}
 
 	/** Animate a single existing display, without replacing the backdrop or retriggering the intro. */
 	public Runnable introCoin(double x, double y, double depth, float small, float large, float drop, ItemStack stack) {
 		float k = (float) MenuPlane.shrink(depth);
-		var entity = new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, viewer.level());
+		var entity = new Display.ItemDisplay(EntityType.ITEM_DISPLAY, viewer.level());
 		add(entity, introCoinData(small * k, 0, -0.60f, 0, stack), x, y, depth);
 		return () -> {
 			entity.getEntityData().packDirty(); // discard initial spawn state
@@ -142,7 +142,7 @@ public final class PrivateDisplays {
 	 * they aim, so nothing behind the menu can be hit, and empty hands work.
 	 */
 	public int hitbox(Vec3 eye) {
-		var entity = new net.minecraft.world.entity.Interaction(EntityTypes.INTERACTION, viewer.level());
+		var entity = new net.minecraft.world.entity.Interaction(EntityType.INTERACTION, viewer.level());
 		CompoundTag data = new CompoundTag();
 		// Keep the viewer inside the client-only hitbox throughout the walk radius.
 		// The actual eye ray and a fresh block clip still control every click.
@@ -241,7 +241,7 @@ public final class PrivateDisplays {
 		shownFrame = frame;
 		for (int i = 0; i < Paper.count(); i++) {
 			CompoundTag data = sheet(i, frame, -1);
-			var entity = new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, viewer.level());
+			var entity = new Display.ItemDisplay(EntityType.ITEM_DISPLAY, viewer.level());
 			add(entity, data, MenuPlane.WIDTH / 2.0, MenuPlane.HEIGHT / 2.0, 0);
 			queued.set(queued.size() - 1, new Shown(entity.getId(), entity, data, 0, 0, 0, i));
 		}
@@ -299,7 +299,7 @@ public final class PrivateDisplays {
 	}
 
 	private List<SynchedEntityData.DataValue<?>> bake(int triangle, int frame) {
-		if (scratch == null) scratch = new Display.ItemDisplay(EntityTypes.ITEM_DISPLAY, viewer.level());
+		if (scratch == null) scratch = new Display.ItemDisplay(EntityType.ITEM_DISPLAY, viewer.level());
 		// Start from values no frame uses, so that every field of the frame reads as changed.
 		CompoundTag other = flags(2, 2, 2);
 		other.store(Display.TAG_TRANSFORMATION, Transformation.EXTENDED_CODEC, new Transformation(new Vector3f(9, 9, 9),

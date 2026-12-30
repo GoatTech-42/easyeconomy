@@ -28,7 +28,7 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
-import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.server.level.ParticleStatus;
 
 import java.io.InputStream;
@@ -1806,7 +1806,7 @@ public final class SelfTest {
 			check("shop category is a 6-row chest", cat.getContainer().getContainerSize() == 54);
 			a.closeContainer();
 		});
-		stages.put(110, () -> b.awardStat(Stats.ENTITY_KILLED.get(EntityTypes.ZOMBIE), 100));
+		stages.put(110, () -> b.awardStat(Stats.ENTITY_KILLED.get(EntityType.ZOMBIE), 100));
 		stages.put(145, () -> {
 			ChallengeService challenges = EasyEconomyMod.challenges();
 			check("zombie slayer complete", challenges.isDone(b.getUUID(), "zombie-slayer"));
@@ -2306,7 +2306,7 @@ public final class SelfTest {
 			boolean toastSeen = dev.easyeconomy.selftest.FakeConnection.SENT.stream()
 					.filter(pkt -> pkt instanceof net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket)
 					.map(pkt -> (net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket) pkt)
-					.anyMatch(pkt -> pkt.progress().keySet().stream().anyMatch(id ->
+					.anyMatch(pkt -> pkt.getProgress().keySet().stream().anyMatch(id ->
 							"easyeconomy".equals(id.getNamespace()) && "toast/zombie-slayer".equals(id.getPath())));
 			check("challenge completion toast sent", toastSeen);
 		});

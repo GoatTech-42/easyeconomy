@@ -293,9 +293,9 @@ public final class ShopAdminGui extends MenuGui {
 						"The window the buy limit counts in, in seconds.",
 						"86400 is a day. Click to dial a new value.")));
 				if (draft.group() != null) {
-					set(BULK_CONFIRM, display(Items.DYE.lime(), "confirm", "Add group \"" + draft.group() + "\"",
+					set(BULK_CONFIRM, display(Items.LIME_DYE, "confirm", "Add group \"" + draft.group() + "\"",
 							List.of("One entry for the whole group, these settings on each item.")));
-				} else set(BULK_CONFIRM, display(Items.DYE.lime(), "confirm",
+				} else set(BULK_CONFIRM, display(Items.LIME_DYE, "confirm",
 						adding > 0 ? "Add " + adding + " items" : "Nothing to add", List.of(
 						adding > 0
 								? "Every new item gets these settings."

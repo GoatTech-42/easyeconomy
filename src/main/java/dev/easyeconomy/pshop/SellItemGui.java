@@ -111,7 +111,7 @@ public final class SellItemGui extends MenuGui {
 	// the gui open can show it.
 	private void paintItem() {
 		if (captured.isEmpty()) {
-			set(ITEM_DISPLAY, display(Items.DYE.gray(), "No Item Held",
+			set(ITEM_DISPLAY, display(Items.GRAY_DYE, "No Item Held",
 					List.of("Hold an item in your main hand,",
 							"or move one into it below,",
 							"then click here.")));
@@ -140,10 +140,10 @@ public final class SellItemGui extends MenuGui {
 
 	private void paintConfirm() {
 		if (captured.isEmpty()) {
-			set(CONFIRM, display(Items.DYE.lime(), "confirm", "Hold an Item to List",
+			set(CONFIRM, display(Items.LIME_DYE, "confirm", "Hold an Item to List",
 					List.of("Nothing in your main hand.")));
 		} else {
-			set(CONFIRM, display(Items.DYE.lime(), "confirm",
+			set(CONFIRM, display(Items.LIME_DYE, "confirm",
 					"List for " + economy.format(price),
 					List.of("The item leaves your hand into escrow.",
 							"Cancel it anytime from My Listings.")));

@@ -106,7 +106,7 @@ public final class NumberEditorGui extends MenuGui {
 			set(STEPPER_SLOTS[i], display(Items.ARROW, delta > 0 ? "plus" : "minus", name, List.of()));
 		}
 		set(BACK, display(Items.ARROW, "back", confirm == null ? "Back to Config" : "Back", List.of("Nothing is changed yet.")));
-		set(CONFIRM, display(Items.DYE.lime(), "confirm", "Set to " + value,
+		set(CONFIRM, display(Items.LIME_DYE, "confirm", "Set to " + value,
 				List.of(confirm == null ? "Writes config.json and reloads." : "Writes shop.json and reloads.")));
 	}
 
