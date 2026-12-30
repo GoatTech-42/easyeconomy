@@ -211,58 +211,68 @@ public final class EasyEconomyCommands {
 				coins.add(wanted.copyWithCount(count));
 			}
 		}
-		EconomyCore.Result result = eco.core().withdraw(player.getUUID(), amount, "withdraw");
-		if (result != EconomyCore.Result.OK) {
-			if (result == EconomyCore.Result.INSUFFICIENT_FUNDS) {
-				source.sendFailure(Component.literal("not enough " + ConfigManager.get().currencyPlural));
-			} else {
-				source.sendFailure(Component.literal("bad amount"));
+		try (var trade = dev.easyeconomy.util.SourceCheckpoint.begin(source.getServer())) {
+			if (trade.error() != null) {
+				source.sendFailure(Component.literal(trade.error()));
+				return 0;
 			}
-			return 0;
-		}
-		// the debit must reach disk before the coins do: a crash may then
-		// lose coins, but can never leave both the balance and the coins
-		if (!saveMoney(eco)) {
-			eco.core().deposit(player.getUUID(), amount, "withdraw-unwind");
-			saveMoney(eco);
-			source.sendFailure(Component.literal("could not save your balance; nothing withdrawn"));
-			return 0;
-		}
-		boolean voided = false;
-		for (ItemStack stack : coins) {
-			player.getInventory().add(stack);
-			if (!stack.isEmpty()) {
-				// capacity was checked before the debit, so a remainder here
-				// means the inventory changed in between. never spill it into a
-				// dropped entity; void it, keep the withdrawal, and say so loudly
-				EasyEconomyMod.LOGGER.error("withdraw overflow: voided {} coins for {}; the withdrawal stands, an admin should refund",
-						CurrencyItems.denominationOf(stack) * stack.getCount(), player.getUUID());
-				stack.setCount(0);
-				voided = true;
+			if (!dev.easyeconomy.util.Inventories.canAbsorb(player.getInventory(), plan)) {
+				source.sendFailure(Component.literal("not enough inventory space"));
+				return 0;
 			}
-		}
-		if (!savePlayers(source, player)) {
-			// the coins may already be durable, so the withdrawal stands:
-			// refunding against possibly-saved coins would duplicate them.
-			// a crash may lose the coins, never duplicate them
-			EasyEconomyMod.LOGGER.error("withdraw: coin save unverified for {}; the withdrawal stands, a crash now may lose the coins",
-					player.getUUID());
-			if (voided) {
+			EconomyCore.Result result = eco.core().withdraw(player.getUUID(), amount, "withdraw");
+			if (result != EconomyCore.Result.OK) {
+				if (result == EconomyCore.Result.INSUFFICIENT_FUNDS) {
+					source.sendFailure(Component.literal("not enough " + ConfigManager.get().currencyPlural));
+				} else {
+					source.sendFailure(Component.literal("bad amount"));
+				}
+				return 0;
+			}
+			// the debit must reach disk before the coins do: a crash may then
+			// lose coins, but can never leave both the balance and the coins
+			if (!saveMoney(eco)) {
+				eco.core().deposit(player.getUUID(), amount, "withdraw-unwind");
+				saveMoney(eco);
+				source.sendFailure(Component.literal("could not save your balance; nothing withdrawn"));
+				return 0;
+			}
+			boolean voided = false;
+			for (ItemStack stack : coins) {
+				player.getInventory().add(stack);
+				if (!stack.isEmpty()) {
+					// capacity was checked before the debit, so a remainder here
+					// means the inventory changed in between. never spill it into a
+					// dropped entity; void it, keep the withdrawal, and say so loudly
+					EasyEconomyMod.LOGGER.error("withdraw overflow: voided {} coins for {}; the withdrawal stands, an admin should refund",
+							CurrencyItems.denominationOf(stack) * stack.getCount(), player.getUUID());
+					stack.setCount(0);
+					voided = true;
+				}
+			}
+			if (!savePlayers(source, player)) {
+				// the coins may already be durable, so the withdrawal stands:
+				// refunding against possibly-saved coins would duplicate them.
+				// a crash may lose the coins, never duplicate them
+				EasyEconomyMod.LOGGER.error("withdraw: coin save unverified for {}; the withdrawal stands, a crash now may lose the coins",
+						player.getUUID());
+				if (voided) {
+					source.sendSuccess(() -> Component.literal("withdrew " + eco.format(amount)
+							+ ", but some coins were lost in delivery and your inventory could not be saved safely; a crash may lose the rest - an admin has been notified"), false);
+					return 1;
+				}
 				source.sendSuccess(() -> Component.literal("withdrew " + eco.format(amount)
-						+ ", but some coins were lost in delivery and your inventory could not be saved safely; a crash may lose the rest - an admin has been notified"), false);
+						+ ", but your inventory could not be saved safely; a crash may lose the coins - tell an admin if they vanish"), false);
 				return 1;
 			}
-			source.sendSuccess(() -> Component.literal("withdrew " + eco.format(amount)
-					+ ", but your inventory could not be saved safely; a crash may lose the coins - tell an admin if they vanish"), false);
+			if (voided) {
+				source.sendSuccess(() -> Component.literal("withdrew " + eco.format(amount)
+						+ ", but some coins could not be carried; an admin has been notified"), false);
+				return 1;
+			}
+			source.sendSuccess(() -> Component.literal("withdrew " + eco.format(amount)), false);
 			return 1;
 		}
-		if (voided) {
-			source.sendSuccess(() -> Component.literal("withdrew " + eco.format(amount)
-					+ ", but some coins could not be carried; an admin has been notified"), false);
-			return 1;
-		}
-		source.sendSuccess(() -> Component.literal("withdrew " + eco.format(amount)), false);
-		return 1;
 	}
 
 	private static int depositHand(CommandSourceStack source, EconomyService eco) throws CommandSyntaxException {
@@ -283,50 +293,52 @@ public final class EasyEconomyCommands {
 		// Flush vanilla world state first. Verify the inventory removal
 		// before crediting; these are separate saves, not a joint commit.
 		ItemStack taken = held.copy();
-		String checkpoint = dev.easyeconomy.util.SourceCheckpoint.beforeIntake(source.getServer());
-		if (checkpoint != null) {
-			source.sendFailure(Component.literal(checkpoint));
-			return 0;
-		}
-		if (!ItemStack.matches(taken, player.getMainHandItem())) {
-			source.sendFailure(Component.literal("held item changed; nothing taken"));
-			return 0;
-		}
-		player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-		if (!dev.easyeconomy.util.PlayerSaves.saveSourceVerified(source.getServer(), player)) {
-			// No verified inventory removal: restore the coins without credit.
-			player.setItemInHand(InteractionHand.MAIN_HAND, taken);
-			savePlayers(source, player);
-			source.sendFailure(Component.literal("could not save your inventory; nothing deposited"));
-			return 0;
-		}
-		EconomyCore.Result result = eco.core().deposit(player.getUUID(), value, "deposit");
-		if (result != EconomyCore.Result.OK) {
-			player.getInventory().add(taken);
-			if (!taken.isEmpty()) {
-				player.spawnAtLocation(source.getLevel(), taken);
+		try (var trade = dev.easyeconomy.util.SourceCheckpoint.begin(source.getServer())) {
+			String checkpoint = trade.error();
+			if (checkpoint != null) {
+				source.sendFailure(Component.literal(checkpoint));
+				return 0;
 			}
-			if (!savePlayers(source, player)) {
-				EasyEconomyMod.LOGGER.error("deposit abort: coins returned to {} but the save is unverified", player.getUUID());
+			if (!ItemStack.matches(taken, player.getMainHandItem())) {
+				source.sendFailure(Component.literal("held item changed; nothing taken"));
+				return 0;
 			}
-			source.sendFailure(Component.literal(result == EconomyCore.Result.OVER_MAX_BALANCE
-					? "that would put you over the max balance" : "bad amount"));
-			return 0;
+			player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+			if (!dev.easyeconomy.util.PlayerSaves.saveAllVerified(source.getServer(), player)) {
+				// No verified inventory removal: restore the coins without credit.
+				player.setItemInHand(InteractionHand.MAIN_HAND, taken);
+				savePlayers(source, player);
+				source.sendFailure(Component.literal("could not save your inventory; nothing deposited"));
+				return 0;
+			}
+			EconomyCore.Result result = eco.core().deposit(player.getUUID(), value, "deposit");
+			if (result != EconomyCore.Result.OK) {
+				player.getInventory().add(taken);
+				if (!taken.isEmpty()) {
+					player.spawnAtLocation(source.getLevel(), taken);
+				}
+				if (!savePlayers(source, player)) {
+					EasyEconomyMod.LOGGER.error("deposit abort: coins returned to {} but the save is unverified", player.getUUID());
+				}
+				source.sendFailure(Component.literal(result == EconomyCore.Result.OVER_MAX_BALANCE
+						? "that would put you over the max balance" : "bad amount"));
+				return 0;
+			}
+			if (!saveMoney(eco)) {
+				eco.core().withdraw(player.getUUID(), value, "deposit-unwind");
+				player.getInventory().add(taken);
+				if (!taken.isEmpty()) {
+					player.spawnAtLocation(source.getLevel(), taken);
+				}
+				if (!savePlayers(source, player)) {
+					EasyEconomyMod.LOGGER.error("deposit unwind: coins returned to {} but the save is unverified", player.getUUID());
+				}
+				source.sendFailure(Component.literal("could not save your balance; coins returned"));
+				return 0;
+			}
+			source.sendSuccess(() -> Component.literal("deposited " + eco.format(value)), false);
+			return 1;
 		}
-		if (!saveMoney(eco)) {
-			eco.core().withdraw(player.getUUID(), value, "deposit-unwind");
-			player.getInventory().add(taken);
-			if (!taken.isEmpty()) {
-				player.spawnAtLocation(source.getLevel(), taken);
-			}
-			if (!savePlayers(source, player)) {
-				EasyEconomyMod.LOGGER.error("deposit unwind: coins returned to {} but the save is unverified", player.getUUID());
-			}
-			source.sendFailure(Component.literal("could not save your balance; coins returned"));
-			return 0;
-		}
-		source.sendSuccess(() -> Component.literal("deposited " + eco.format(value)), false);
-		return 1;
 	}
 
 	private static int depositAll(CommandSourceStack source, EconomyService eco) throws CommandSyntaxException {
@@ -351,63 +363,65 @@ public final class EasyEconomyCommands {
 			source.sendFailure(Component.literal("no currency items in your inventory"));
 			return 0;
 		}
-		String checkpoint = dev.easyeconomy.util.SourceCheckpoint.beforeIntake(source.getServer());
-		if (checkpoint != null) {
-			source.sendFailure(Component.literal(checkpoint));
-			return 0;
-		}
-		for (var slot : slots.entrySet()) {
-			if (!ItemStack.matches(slot.getValue(), inv.getItem(slot.getKey()))) {
-				source.sendFailure(Component.literal("currency slots changed; nothing taken"));
+		try (var trade = dev.easyeconomy.util.SourceCheckpoint.begin(source.getServer())) {
+			String checkpoint = trade.error();
+			if (checkpoint != null) {
+				source.sendFailure(Component.literal(checkpoint));
 				return 0;
 			}
-		}
-		var takenAll = slots.values();
-		slots.keySet().forEach(slot -> inv.setItem(slot, ItemStack.EMPTY));
-		if (!dev.easyeconomy.util.PlayerSaves.saveSourceVerified(source.getServer(), player)) {
-			// No verified inventory removal: restore the coins without credit.
-			for (ItemStack back : takenAll) {
-				player.getInventory().add(back);
-				if (!back.isEmpty()) {
-					player.spawnAtLocation(source.getLevel(), back);
+			for (var slot : slots.entrySet()) {
+				if (!ItemStack.matches(slot.getValue(), inv.getItem(slot.getKey()))) {
+					source.sendFailure(Component.literal("currency slots changed; nothing taken"));
+					return 0;
 				}
 			}
-			savePlayers(source, player);
-			source.sendFailure(Component.literal("could not save your inventory; nothing deposited"));
-			return 0;
-		}
-		EconomyCore.Result result = eco.core().deposit(player.getUUID(), total, "deposit-all");
-		if (result != EconomyCore.Result.OK) {
-			for (ItemStack back : takenAll) {
-				player.getInventory().add(back);
-				if (!back.isEmpty()) {
-					player.spawnAtLocation(source.getLevel(), back);
+			var takenAll = slots.values();
+			slots.keySet().forEach(slot -> inv.setItem(slot, ItemStack.EMPTY));
+			if (!dev.easyeconomy.util.PlayerSaves.saveAllVerified(source.getServer(), player)) {
+				// No verified inventory removal: restore the coins without credit.
+				for (ItemStack back : takenAll) {
+					player.getInventory().add(back);
+					if (!back.isEmpty()) {
+						player.spawnAtLocation(source.getLevel(), back);
+					}
 				}
+				savePlayers(source, player);
+				source.sendFailure(Component.literal("could not save your inventory; nothing deposited"));
+				return 0;
 			}
-			if (!savePlayers(source, player)) {
-				EasyEconomyMod.LOGGER.error("deposit-all abort: coins returned to {} but the save is unverified", player.getUUID());
-			}
-			source.sendFailure(Component.literal(result == EconomyCore.Result.OVER_MAX_BALANCE
-					? "that would put you over the max balance" : "bad amount"));
-			return 0;
-		}
-		if (!saveMoney(eco)) {
-			eco.core().withdraw(player.getUUID(), total, "deposit-all-unwind");
-			for (ItemStack back : takenAll) {
-				player.getInventory().add(back);
-				if (!back.isEmpty()) {
-					player.spawnAtLocation(source.getLevel(), back);
+			EconomyCore.Result result = eco.core().deposit(player.getUUID(), total, "deposit-all");
+			if (result != EconomyCore.Result.OK) {
+				for (ItemStack back : takenAll) {
+					player.getInventory().add(back);
+					if (!back.isEmpty()) {
+						player.spawnAtLocation(source.getLevel(), back);
+					}
 				}
+				if (!savePlayers(source, player)) {
+					EasyEconomyMod.LOGGER.error("deposit-all abort: coins returned to {} but the save is unverified", player.getUUID());
+				}
+				source.sendFailure(Component.literal(result == EconomyCore.Result.OVER_MAX_BALANCE
+						? "that would put you over the max balance" : "bad amount"));
+				return 0;
 			}
-			if (!savePlayers(source, player)) {
-				EasyEconomyMod.LOGGER.error("deposit-all unwind: coins returned to {} but the save is unverified", player.getUUID());
+			if (!saveMoney(eco)) {
+				eco.core().withdraw(player.getUUID(), total, "deposit-all-unwind");
+				for (ItemStack back : takenAll) {
+					player.getInventory().add(back);
+					if (!back.isEmpty()) {
+						player.spawnAtLocation(source.getLevel(), back);
+					}
+				}
+				if (!savePlayers(source, player)) {
+					EasyEconomyMod.LOGGER.error("deposit-all unwind: coins returned to {} but the save is unverified", player.getUUID());
+				}
+				source.sendFailure(Component.literal("could not save your balance; coins returned"));
+				return 0;
 			}
-			source.sendFailure(Component.literal("could not save your balance; coins returned"));
-			return 0;
+			long deposited = total;
+			source.sendSuccess(() -> Component.literal("deposited " + eco.format(deposited)), false);
+			return 1;
 		}
-		long deposited = total;
-		source.sendSuccess(() -> Component.literal("deposited " + eco.format(deposited)), false);
-		return 1;
 	}
 
 	private static void registerPlayerShop(CommandDispatcher<CommandSourceStack> dispatcher, String name, EconomyService eco, PlayerShopService playerShop) {
@@ -450,53 +464,55 @@ public final class EasyEconomyCommands {
 		}
 		// World flush and verified inventory removal precede payout.
 		ItemStack taken = held.copy();
-		String checkpoint = dev.easyeconomy.util.SourceCheckpoint.beforeIntake(source.getServer());
-		if (checkpoint != null) {
-			source.sendFailure(Component.literal(checkpoint));
+		try (var trade = dev.easyeconomy.util.SourceCheckpoint.begin(source.getServer())) {
+			String checkpoint = trade.error();
+			if (checkpoint != null) {
+				source.sendFailure(Component.literal(checkpoint));
+				return 0;
+			}
+			if (!ItemStack.matches(taken, player.getMainHandItem())) {
+				source.sendFailure(Component.literal("held item changed; nothing taken"));
+				return 0;
+			}
+			player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+			if (!dev.easyeconomy.util.PlayerSaves.saveAllVerified(source.getServer(), player)) {
+				player.setItemInHand(InteractionHand.MAIN_HAND, taken);
+				savePlayers(source, player);
+				source.sendFailure(Component.literal("could not save your inventory; nothing sold"));
+				return 0;
+			}
+			ShopService.SellOutcome outcome = shop.sell(player, taken);
+			if (outcome.result() == ShopService.SellResult.OK && !saveMoney(eco)) {
+				eco.core().withdraw(player.getUUID(), outcome.value(), "sell-unwind");
+				outcome = new ShopService.SellOutcome(ShopService.SellResult.FAILED, 0, 0);
+			}
+			if (outcome.result() != ShopService.SellResult.OK) {
+				player.getInventory().add(taken);
+				if (!taken.isEmpty()) {
+					player.spawnAtLocation(source.getLevel(), taken);
+				}
+				if (!savePlayers(source, player)) {
+					EasyEconomyMod.LOGGER.error("sell abort: item returned to {} but the save is unverified", player.getUUID());
+				}
+			}
+			switch (outcome.result()) {
+				case LIMIT_REACHED -> source.sendFailure(Component.literal("you can sell " + outcome.count() + " more of that today"));
+				case OK -> {
+					long soldCount = outcome.count();
+					long soldValue = outcome.value();
+					source.sendSuccess(() -> Component.literal("sold " + soldCount + " for " + eco.format(soldValue)), false);
+					return 1;
+				}
+				case FAILED -> source.sendFailure(Component.literal("could not save your balance; item returned"));
+				case NO_ITEM -> source.sendFailure(Component.literal("hold an item to sell it"));
+				case IS_CURRENCY -> source.sendFailure(Component.literal("that's currency - use /deposit"));
+				case DAMAGED -> source.sendFailure(Component.literal("the server doesn't buy damaged goods"));
+				case NO_PRICE -> source.sendFailure(Component.literal("the server doesn't buy that"));
+				case OVER_MAX -> source.sendFailure(Component.literal("that would put you over the max balance"));
+				default -> source.sendFailure(Component.literal("can't sell that"));
+			}
 			return 0;
 		}
-		if (!ItemStack.matches(taken, player.getMainHandItem())) {
-			source.sendFailure(Component.literal("held item changed; nothing taken"));
-			return 0;
-		}
-		player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-		if (!dev.easyeconomy.util.PlayerSaves.saveSourceVerified(source.getServer(), player)) {
-			player.setItemInHand(InteractionHand.MAIN_HAND, taken);
-			savePlayers(source, player);
-			source.sendFailure(Component.literal("could not save your inventory; nothing sold"));
-			return 0;
-		}
-		ShopService.SellOutcome outcome = shop.sell(player, taken);
-		if (outcome.result() == ShopService.SellResult.OK && !saveMoney(eco)) {
-			eco.core().withdraw(player.getUUID(), outcome.value(), "sell-unwind");
-			outcome = new ShopService.SellOutcome(ShopService.SellResult.FAILED, 0, 0);
-		}
-		if (outcome.result() != ShopService.SellResult.OK) {
-			player.getInventory().add(taken);
-			if (!taken.isEmpty()) {
-				player.spawnAtLocation(source.getLevel(), taken);
-			}
-			if (!savePlayers(source, player)) {
-				EasyEconomyMod.LOGGER.error("sell abort: item returned to {} but the save is unverified", player.getUUID());
-			}
-		}
-		switch (outcome.result()) {
-			case LIMIT_REACHED -> source.sendFailure(Component.literal("you can sell " + outcome.count() + " more of that today"));
-			case OK -> {
-				long soldCount = outcome.count();
-				long soldValue = outcome.value();
-				source.sendSuccess(() -> Component.literal("sold " + soldCount + " for " + eco.format(soldValue)), false);
-				return 1;
-			}
-			case FAILED -> source.sendFailure(Component.literal("could not save your balance; item returned"));
-			case NO_ITEM -> source.sendFailure(Component.literal("hold an item to sell it"));
-			case IS_CURRENCY -> source.sendFailure(Component.literal("that's currency - use /deposit"));
-			case DAMAGED -> source.sendFailure(Component.literal("the server doesn't buy damaged goods"));
-			case NO_PRICE -> source.sendFailure(Component.literal("the server doesn't buy that"));
-			case OVER_MAX -> source.sendFailure(Component.literal("that would put you over the max balance"));
-			default -> source.sendFailure(Component.literal("can't sell that"));
-		}
-		return 0;
 	}
 
 	private enum AdminOp { GIVE, TAKE, SET }
