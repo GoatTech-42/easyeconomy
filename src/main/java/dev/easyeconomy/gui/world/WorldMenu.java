@@ -1077,6 +1077,7 @@ public final class WorldMenu {
 					case IS_CURRENCY -> "Currency items can't be listed.";
 					case BAD_PRICE -> "That price isn't allowed.";
 					case TOO_MANY -> "You already have too many listings.";
+					case SOURCE_UNAVAILABLE -> "World save not ready. No items taken.";
 					case FAILED -> "The listing couldn't be saved.";
 				});
 				if (result == dev.easyeconomy.pshop.PlayerShopService.ListResult.OK) {

@@ -55,7 +55,7 @@ public final class TxOps {
 		s.takeHeldFromSeller(seller);
 		// the empty hand must be verifiably on disk before the listing may
 		// reach disk, or a crash could roll the hand back and dupe the item
-		if (!s.savePlayer(seller)) {
+		if (!s.saveSourcePlayer(seller)) {
 			s.giveItem(seller, listingJson);
 			s.savePlayer(seller);
 			clearQuietly(s);
