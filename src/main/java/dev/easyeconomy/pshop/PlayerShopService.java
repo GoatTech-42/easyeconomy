@@ -148,16 +148,26 @@ public final class PlayerShopService implements TxStore {
 		}
 	}
 
+	public enum CancelResult { OK, NO_ROOM, NOT_FOUND, FAILED }
+
 	public synchronized boolean cancel(ServerPlayer player, UUID listingId) {
+		return cancelListing(player, listingId) == CancelResult.OK;
+	}
+
+	public synchronized CancelResult cancelListing(ServerPlayer player, UUID listingId) {
 		String json = store.get(listingId);
 		if (json == null) {
-			return false;
+			return CancelResult.NOT_FOUND;
 		}
 		Listing listing = fromJson(JsonParser.parseString(json).getAsJsonObject());
 		if (!listing.seller.equals(player.getUUID())) {
-			return false;
+			return CancelResult.NOT_FOUND;
 		}
-		return TxOps.cancel(this, listing.id, listing.seller, listing.price, toJson(listing).toString()) == TxOps.Outcome.OK;
+		return switch (TxOps.cancel(this, listing.id, listing.seller, listing.price, json)) {
+			case OK -> CancelResult.OK;
+			case NO_ROOM -> CancelResult.NO_ROOM;
+			default -> CancelResult.FAILED;
+		};
 	}
 
 	public synchronized void load(RegistryAccess access) {
