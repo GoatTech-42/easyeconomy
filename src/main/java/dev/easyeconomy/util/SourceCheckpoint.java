@@ -6,14 +6,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.MinecraftServer;
 
-/** Best-effort world flush before an item can move from vanilla storage into the economy.
+/** Best-effort vanilla world flush before saving inventories in an item trade.
  * Vanilla does not expose a verifiable cross-file snapshot. */
 public final class SourceCheckpoint {
-	public static final String UNAVAILABLE = "The world could not be safely saved. No items were taken. Ask an admin if this persists.";
+	public static final String UNAVAILABLE = "The world could not be safely saved. No trade was made. Ask an admin if this persists.";
 	public static final String BUSY = "The server is saving item trades. Try again in a moment.";
 	private static final long MIN_INTERVAL_NANOS = 1_000_000_000L;
 	private static final AtomicBoolean sourceWriteFailed = new AtomicBoolean();
 	private static boolean saving;
+	private static Trade active;
 	private static long lastCompleted = Long.MIN_VALUE;
 	private static boolean refuseNextForTest;
 
@@ -22,6 +23,7 @@ public final class SourceCheckpoint {
 	public static void reset() {
 		lastCompleted = Long.MIN_VALUE;
 		saving = false;
+		active = null;
 		refuseNextForTest = false;
 		sourceWriteFailed.set(false);
 	}
@@ -29,7 +31,7 @@ public final class SourceCheckpoint {
 	/** Called on save-worker threads as well as the server thread. */
 	public static void sourceWriteFailed() {
 		if (sourceWriteFailed.compareAndSet(false, true)) {
-			EasyEconomyMod.LOGGER.error("Item intake disabled after a source storage write failed. Fix storage and restart before accepting trades.");
+			EasyEconomyMod.LOGGER.error("Item trades disabled after a source storage write failed. Fix storage and restart before accepting trades.");
 		}
 	}
 
@@ -38,35 +40,56 @@ public final class SourceCheckpoint {
 		refuseNextForTest = true;
 	}
 
-	/** Null means the flush returned without an observed write failure, not proof of a joint save. */
-	public static String beforeIntake(MinecraftServer server) {
-		if (server == null || !server.isSameThread() || sourceWriteFailed.get() || SharedConstants.DEBUG_DONT_SAVE_WORLD) return UNAVAILABLE;
+	/** One synchronous trade can reuse its own world flush, never another trade's. */
+	public static final class Trade implements AutoCloseable {
+		private final MinecraftServer server;
+		private final String error;
+
+		private Trade(MinecraftServer server, String error) {
+			this.server = server;
+			this.error = error;
+		}
+
+		public String error() { return error; }
+
+		@Override
+		public void close() {
+			if (active == this) active = null;
+		}
+	}
+
+	public static Trade begin(MinecraftServer server) {
+		if (!writesAllowed(server)) return new Trade(server, UNAVAILABLE);
+		if (saving || active != null) return new Trade(server, BUSY);
 		if (SelfTest.enabled() && refuseNextForTest) {
 			refuseNextForTest = false;
-			return UNAVAILABLE;
+			return new Trade(server, UNAVAILABLE);
 		}
-		if (saving || (!SelfTest.enabled() && lastCompleted != Long.MIN_VALUE
-				&& System.nanoTime() - lastCompleted < MIN_INTERVAL_NANOS)) return BUSY;
-		for (var level : server.getAllLevels()) {
-			if (level.noSave()) return UNAVAILABLE;
-		}
+		if (!SelfTest.enabled() && lastCompleted != Long.MIN_VALUE
+				&& System.nanoTime() - lastCompleted < MIN_INTERVAL_NANOS) return new Trade(server, BUSY);
 		saving = true;
 		try {
-			// Do not save the acting inventory first. Vanilla's flush mode
-			// waits on the chunk and entity storage queues; the return flag
-			// alone is not a check for write failures (see the I/O hooks).
-			if (!server.saveAllChunks(true, true, false) || sourceWriteFailed.get()) return UNAVAILABLE;
-			for (var level : server.getAllLevels()) if (level.noSave()) return UNAVAILABLE;
-			return null;
+			// Flush dirty chunks and entities before persisting any player file.
+			// A returned flush and the error hooks are not a joint storage commit.
+			if (!server.saveAllChunks(true, true, false) || !writesAllowed(server)) return new Trade(server, UNAVAILABLE);
+			return active = new Trade(server, null);
 		} catch (RuntimeException ex) {
 			sourceWriteFailed();
 			EasyEconomyMod.LOGGER.error("World save barrier failed before accepting a trade", ex);
-			return UNAVAILABLE;
+			return new Trade(server, UNAVAILABLE);
 		} finally {
 			saving = false;
 			lastCompleted = System.nanoTime();
 		}
 	}
 
-	public static boolean sourceHealthVerified() { return !sourceWriteFailed.get(); }
+	static boolean hasCurrentWorldFlush(MinecraftServer server) {
+		return server != null && server.isSameThread() && active != null && active.server == server;
+	}
+
+	static boolean writesAllowed(MinecraftServer server) {
+		if (server == null || !server.isSameThread() || sourceWriteFailed.get() || SharedConstants.DEBUG_DONT_SAVE_WORLD) return false;
+		for (var level : server.getAllLevels()) if (level.noSave()) return false;
+		return true;
+	}
 }

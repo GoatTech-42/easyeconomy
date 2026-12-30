@@ -39,7 +39,7 @@ import java.util.UUID;
 public final class PlayerShopService implements TxStore {
 	public enum ListResult { OK, NO_ITEM, IS_CURRENCY, BAD_PRICE, TOO_MANY, SOURCE_UNAVAILABLE, FAILED }
 
-	public enum BuyResult { OK, NOT_FOUND, OWN_LISTING, INSUFFICIENT_FUNDS, SELLER_OVER_MAX, NO_ROOM, FAILED }
+	public enum BuyResult { OK, NOT_FOUND, OWN_LISTING, INSUFFICIENT_FUNDS, SELLER_OVER_MAX, NO_ROOM, SOURCE_UNAVAILABLE, FAILED }
 
 	private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
@@ -98,22 +98,24 @@ public final class PlayerShopService implements TxStore {
 			return ListResult.TOO_MANY;
 		}
 		ItemStack requested = held.copy();
-		String checkpoint = dev.easyeconomy.util.SourceCheckpoint.beforeIntake(server);
-		if (checkpoint != null) {
-			player.sendSystemMessage(net.minecraft.network.chat.Component.literal(checkpoint));
-			return ListResult.SOURCE_UNAVAILABLE;
-		}
-		held = slot == -1 ? player.getMainHandItem() : player.getInventory().getItem(slot);
-		if (held.isEmpty() || !ItemStack.matches(held, requested)) return ListResult.NO_ITEM;
-		Listing listing = new Listing(UUID.randomUUID(), player.getUUID(),
-				player.getName().getString(), held.copy(), price,
-				System.currentTimeMillis(), ops());
-		listingSlot = slot;
-		try {
-			TxOps.Outcome outcome = TxOps.list(this, listing.id, listing.seller, listing.price, toJson(listing).toString());
-			return outcome == TxOps.Outcome.OK ? ListResult.OK : ListResult.FAILED;
-		} finally {
-			listingSlot = -1;
+		try (var trade = dev.easyeconomy.util.SourceCheckpoint.begin(server)) {
+			String checkpoint = trade.error();
+			if (checkpoint != null) {
+				player.sendSystemMessage(net.minecraft.network.chat.Component.literal(checkpoint));
+				return ListResult.SOURCE_UNAVAILABLE;
+			}
+			held = slot == -1 ? player.getMainHandItem() : player.getInventory().getItem(slot);
+			if (held.isEmpty() || !ItemStack.matches(held, requested)) return ListResult.NO_ITEM;
+			Listing listing = new Listing(UUID.randomUUID(), player.getUUID(),
+					player.getName().getString(), held.copy(), price,
+					System.currentTimeMillis(), ops());
+			listingSlot = slot;
+			try {
+				TxOps.Outcome outcome = TxOps.list(this, listing.id, listing.seller, listing.price, toJson(listing).toString());
+				return outcome == TxOps.Outcome.OK ? ListResult.OK : ListResult.FAILED;
+			} finally {
+				listingSlot = -1;
+			}
 		}
 	}
 
@@ -126,16 +128,25 @@ public final class PlayerShopService implements TxStore {
 		if (listing.seller.equals(buyer.getUUID())) {
 			return BuyResult.OWN_LISTING;
 		}
-		TxOps.Outcome outcome = TxOps.buy(this, listing.id, listing.seller, buyer.getUUID(),
-				listing.price, toJson(listing).toString());
-		if (outcome == TxOps.Outcome.OK) takeTax(listing);
-		return switch (outcome) {
-			case OK -> BuyResult.OK;
-			case INSUFFICIENT -> BuyResult.INSUFFICIENT_FUNDS;
-			case SELLER_FULL -> BuyResult.SELLER_OVER_MAX;
-			case NO_ROOM -> BuyResult.NO_ROOM;
-			default -> BuyResult.FAILED;
-		};
+		if (!canFit(buyer.getUUID(), json)) return BuyResult.NO_ROOM;
+		if (balanceOf(buyer.getUUID()) < listing.price) return BuyResult.INSUFFICIENT_FUNDS;
+		try (var trade = dev.easyeconomy.util.SourceCheckpoint.begin(server)) {
+			if (trade.error() != null) {
+				buyer.sendSystemMessage(net.minecraft.network.chat.Component.literal(trade.error()));
+				return BuyResult.SOURCE_UNAVAILABLE;
+			}
+			if (!json.equals(store.get(listingId))) return BuyResult.NOT_FOUND;
+			TxOps.Outcome outcome = TxOps.buy(this, listing.id, listing.seller, buyer.getUUID(),
+					listing.price, toJson(listing).toString());
+			if (outcome == TxOps.Outcome.OK) takeTax(listing);
+			return switch (outcome) {
+				case OK -> BuyResult.OK;
+				case INSUFFICIENT -> BuyResult.INSUFFICIENT_FUNDS;
+				case SELLER_FULL -> BuyResult.SELLER_OVER_MAX;
+				case NO_ROOM -> BuyResult.NO_ROOM;
+				default -> BuyResult.FAILED;
+			};
+		}
 	}
 
 	/** What the seller keeps from a sale at this price, after the market tax. */
@@ -156,7 +167,7 @@ public final class PlayerShopService implements TxStore {
 		}
 	}
 
-	public enum CancelResult { OK, NO_ROOM, NOT_FOUND, FAILED }
+	public enum CancelResult { OK, NO_ROOM, NOT_FOUND, SOURCE_UNAVAILABLE, FAILED }
 
 	public synchronized boolean cancel(ServerPlayer player, UUID listingId) {
 		return cancelListing(player, listingId) == CancelResult.OK;
@@ -171,11 +182,19 @@ public final class PlayerShopService implements TxStore {
 		if (!listing.seller.equals(player.getUUID())) {
 			return CancelResult.NOT_FOUND;
 		}
-		return switch (TxOps.cancel(this, listing.id, listing.seller, listing.price, json)) {
-			case OK -> CancelResult.OK;
-			case NO_ROOM -> CancelResult.NO_ROOM;
-			default -> CancelResult.FAILED;
-		};
+		if (!canFit(player.getUUID(), json)) return CancelResult.NO_ROOM;
+		try (var trade = dev.easyeconomy.util.SourceCheckpoint.begin(server)) {
+			if (trade.error() != null) {
+				player.sendSystemMessage(net.minecraft.network.chat.Component.literal(trade.error()));
+				return CancelResult.SOURCE_UNAVAILABLE;
+			}
+			if (!json.equals(store.get(listingId))) return CancelResult.NOT_FOUND;
+			return switch (TxOps.cancel(this, listing.id, listing.seller, listing.price, json)) {
+				case OK -> CancelResult.OK;
+				case NO_ROOM -> CancelResult.NO_ROOM;
+				default -> CancelResult.FAILED;
+			};
+		}
 	}
 
 	public synchronized void load(RegistryAccess access) {
@@ -296,12 +315,6 @@ public final class PlayerShopService implements TxStore {
 			return false;
 		}
 		return dev.easyeconomy.util.PlayerSaves.saveAllVerified(server, p);
-	}
-
-	@Override
-	public boolean saveSourcePlayer(UUID player) {
-		ServerPlayer p = server.getPlayerList().getPlayer(player);
-		return p != null && dev.easyeconomy.util.PlayerSaves.saveSourceVerified(server, p);
 	}
 
 	public synchronized TxStore.MoneyMove moveMoney(UUID from, UUID to, long amount, String reason) {

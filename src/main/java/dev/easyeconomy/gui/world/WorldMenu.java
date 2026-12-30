@@ -514,6 +514,7 @@ public final class WorldMenu {
 						case INSUFFICIENT_FUNDS -> "Not enough " + moneyName() + ".";
 						case LIMIT_REACHED -> "Your buy limit changed. Review the amount.";
 						case NO_ROOM -> "Your inventory is full.";
+						case SOURCE_UNAVAILABLE -> "World save not ready. Nothing bought.";
 						case SAVE_FAILED -> "Balance could not be saved. Nothing bought.";
 						default -> "This item couldn't be bought.";
 					});
@@ -987,6 +988,7 @@ public final class WorldMenu {
 									case OK -> "Listing cancelled. Item returned.";
 									case NO_ROOM -> "Make room in your inventory first. Your listing is still active.";
 									case NOT_FOUND -> "This listing is gone.";
+									case SOURCE_UNAVAILABLE -> "World save not ready. Your listing is still active.";
 									case FAILED -> "The listing could not be cancelled.";
 								});
 							} else {
@@ -999,6 +1001,7 @@ public final class WorldMenu {
 								case INSUFFICIENT_FUNDS -> "Not enough " + moneyName() + ".";
 								case SELLER_OVER_MAX -> "The seller can't hold any more " + moneyName() + ".";
 								case NO_ROOM -> "Your inventory is full.";
+								case SOURCE_UNAVAILABLE -> "World save not ready. Nothing bought.";
 								case FAILED -> "The sale couldn't be completed.";
 							});
 							}

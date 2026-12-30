@@ -128,13 +128,53 @@ public final class SelfTest {
 				ps.list(a, 5) == PlayerShopService.ListResult.OK && ps.all().size() == 1
 					&& countItem(a, Items.IRON_INGOT) == 0);
 			long before = bal(a);
+			long buyerBefore = bal(b);
+			var market = ps.all().getFirst();
+			dev.easyeconomy.util.SourceCheckpoint.refuseNextForTesting();
+			check("market buy refuses a rejected world save before payment or delivery",
+				ps.buy(b, market.id) == PlayerShopService.BuyResult.SOURCE_UNAVAILABLE
+					&& bal(b) == buyerBefore && bal(a) == before && ps.all().size() == 1 && countItem(b, Items.IRON_INGOT) == 0);
+			dev.easyeconomy.util.SourceCheckpoint.refuseNextForTesting();
+			check("market cancel refuses a rejected world save before returning escrow",
+				ps.cancelListing(a, market.id) == PlayerShopService.CancelResult.SOURCE_UNAVAILABLE
+					&& ps.all().size() == 1 && countItem(a, Items.IRON_INGOT) == 0);
+			check("market buy succeeds with a clean save", ps.buy(b, market.id) == PlayerShopService.BuyResult.OK
+				&& bal(b) == buyerBefore - 5 && bal(a) == before + 5 && ps.all().isEmpty() && countItem(b, Items.IRON_INGOT) == 3);
+			var shop = EasyEconomyMod.shop();
+			var stone = shopEntry("minecraft:stone", 2, 0, 0, 0);
+			dev.easyeconomy.util.SourceCheckpoint.refuseNextForTesting();
+			check("shop buy refuses a rejected world save before payment or delivery",
+				shop.buy(b, b.level(), stone, 2) == ShopService.BuyResult.SOURCE_UNAVAILABLE
+					&& bal(b) == buyerBefore - 5 && countItem(b, Items.STONE) == 0);
+			check("shop buy succeeds with a clean save", shop.buy(b, b.level(), stone, 2) == ShopService.BuyResult.OK
+				&& bal(b) == buyerBefore - 9 && countItem(b, Items.STONE) == 2);
+			dev.easyeconomy.util.SourceCheckpoint.refuseNextForTesting();
 			as(a, "withdraw 5");
-			check("withdraw makes 5 coins available", coinValue(a) == 5 && bal(a) == before - 5);
+			check("withdraw refuses a rejected world save before debit or delivery", coinValue(a) == 0 && bal(a) == before + 5);
+			as(a, "withdraw 5");
+			check("withdraw makes 5 coins available", coinValue(a) == 5 && bal(a) == before);
 			dev.easyeconomy.util.SourceCheckpoint.refuseNextForTesting();
 			as(a, "deposit all");
-			check("deposit refuses a rejected world save", coinValue(a) == 5 && bal(a) == before - 5);
+			check("deposit refuses a rejected world save", coinValue(a) == 5 && bal(a) == before);
 			as(a, "deposit all");
-			check("ordinary deposit succeeds after source saves", coinValue(a) == 0 && bal(a) == before);
+			check("ordinary deposit succeeds after source saves", coinValue(a) == 0 && bal(a) == before + 5);
+			var playerDir = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.PLAYER_DATA_DIR);
+			var aFile = playerDir.resolve(a.getStringUUID() + ".dat");
+			var bFile = playerDir.resolve(b.getStringUUID() + ".dat");
+			try {
+				byte[] aPrior = Files.readAllBytes(aFile);
+				byte[] bPrior = Files.readAllBytes(bFile);
+				a.getInventory().add(new ItemStack(Items.OAK_PLANKS));
+				b.getInventory().add(new ItemStack(Items.SPRUCE_PLANKS));
+				dev.easyeconomy.util.SourceCheckpoint.refuseNextForTesting();
+				check("standalone forced player save requires a world checkpoint", !PlayerSaves.saveAllVerified(server, a));
+				check("world save refusal leaves both primary player files untouched",
+					java.util.Arrays.equals(aPrior, Files.readAllBytes(aFile)) && java.util.Arrays.equals(bPrior, Files.readAllBytes(bFile)));
+				check("successful forced save writes both current player inventories", PlayerSaves.saveAllVerified(server, a)
+					&& !java.util.Arrays.equals(aPrior, Files.readAllBytes(aFile)) && !java.util.Arrays.equals(bPrior, Files.readAllBytes(bFile)));
+			} catch (java.io.IOException e) {
+				throw new java.io.UncheckedIOException(e);
+			}
 			EasyEconomyMod.LOGGER.info("SELFTEST CHECKPOINT DONE");
 			server.halt(false);
 		});

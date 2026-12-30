@@ -181,11 +181,6 @@ public class TestPShopTx {
 		// vanilla's save swallows failures; the fault flag models exactly
 		// that: the call returns without anything reaching disk
 		@Override
-		public boolean saveSourcePlayer(UUID player) {
-			return savePlayer(player);
-		}
-
-		@Override
 		public boolean savePlayer(UUID player) {
 			checkpoint();
 			if (failPlayerSaves) {
