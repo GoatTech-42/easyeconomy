@@ -77,7 +77,7 @@ public final class ChallengeToast {
 		pendingRemovals.removeIf(p -> p.player.equals(player.getUUID()) && p.id.equals(id));
 		player.connection.send(new ClientboundUpdateAdvancementsPacket(
 				false,
-				List.of(new ClientboundUpdateAdvancementsPacket.PositionedAdvancement(holder, 0.0f, 0.0f)),
+				List.of(holder),
 				Set.of(),
 				Map.of(id, progress),
 				false));

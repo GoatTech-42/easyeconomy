@@ -2306,7 +2306,7 @@ public final class SelfTest {
 			boolean toastSeen = dev.easyeconomy.selftest.FakeConnection.SENT.stream()
 					.filter(pkt -> pkt instanceof net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket)
 					.map(pkt -> (net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket) pkt)
-					.anyMatch(pkt -> pkt.progress().keySet().stream().anyMatch(id ->
+					.anyMatch(pkt -> pkt.getProgress().keySet().stream().anyMatch(id ->
 							"easyeconomy".equals(id.getNamespace()) && "toast/zombie-slayer".equals(id.getPath())));
 			check("challenge completion toast sent", toastSeen);
 		});
