@@ -529,6 +529,19 @@ public class TestPShopTx {
 					&& w.itemCopies(item) == 1 && w.journal == null);
 		}
 
+		{
+			MockStore w = buySetup(buyer, seller, listingId, item);
+			w.slotsCap = 1;
+			w.invLoad.put(seller, 1);
+			check("cancel with full inventory refused", TxOps.cancel(w, listingId, seller, price, item) == TxOps.Outcome.NO_ROOM);
+			check("refused cancel leaves escrow and journal unchanged", w.escrowHas(listingId)
+					&& w.itemCopies(item) == 1 && w.journal == null);
+			w.invLoad.put(seller, 0);
+			check("cancel works after making room", TxOps.cancel(w, listingId, seller, price, item) == TxOps.Outcome.OK);
+			check("cancel with room returns exactly one copy", !w.escrowHas(listingId)
+					&& w.itemCopies(item) == 1 && w.journal == null);
+		}
+
 		// ---- pending-transaction gate ----
 		MockStore g1 = buySetup(buyer, seller, listingId, item);
 		g1.journal = "this is not\na valid journal";
