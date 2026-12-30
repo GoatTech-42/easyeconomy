@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Assets for the floating Java menu: Inter (OFL) subset, its advance widths,
-and nine-slice rounded panels (one small texture per colour, one flat model per size)."""
+and nine-slice square-cornered panels (one small texture per colour, one flat model per size)."""
 import io, json, shutil, sys
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -44,12 +44,12 @@ COLORS = {'backplate': (17, 17, 19), 'tile': (28, 28, 31), 'selected': (48, 48, 
           'button': (35, 35, 38), 'primary': (244, 244, 246), 'detail': (28, 28, 31), 'bar': (62, 62, 68)}
 for name, rgb in COLORS.items():
     big = Image.new('L', (256, 256), 0)
-    ImageDraw.Draw(big).rounded_rectangle((0, 0, 255, 255), radius=64, fill=255)
+    ImageDraw.Draw(big).rectangle((0, 0, 255, 255), fill=255)
     a = big.resize((64, 64), Image.LANCZOS)
     im = Image.new('RGBA', (64, 64), rgb + (0,)); im.putalpha(a)
     if name == 'selected':  # the chosen card keeps the mockup's light outline
         ring = Image.new('L', (256, 256), 0)
-        ImageDraw.Draw(ring).rounded_rectangle((0, 0, 255, 255), radius=64, outline=255, width=10)
+        ImageDraw.Draw(ring).rectangle((0, 0, 255, 255), outline=255, width=10)
         im.paste((244, 244, 246, 255), (0, 0), ring.resize((64, 64), Image.LANCZOS))
     b = io.BytesIO(); im.save(b, 'PNG')
     write(f'assets/easyeconomy/textures/item/world/{name}.png', b.getvalue())
