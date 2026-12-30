@@ -37,6 +37,7 @@ public final class EasyEconomyMod implements ModInitializer {
 		shop = new ShopService(economy);
 		playerShop = new PlayerShopService(economy);
 		challenges = new ChallengeService(economy);
+		dev.easyeconomy.challenge.ChallengeSources.register();
 		ServerLifecycleEvents.SERVER_STARTING.register(server -> {
 			economy.load();
 			shop.load();
