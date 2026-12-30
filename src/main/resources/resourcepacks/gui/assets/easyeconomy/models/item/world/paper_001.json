@@ -1,0 +1,1 @@
+{"gui_light":"front","textures":{"t":"easyeconomy:item/world/paper_001","particle":"easyeconomy:item/world/paper_001"},"elements":[{"from":[0,0,8],"to":[16,16,8],"shade":false,"light_emission":15,"faces":{"north":{"uv":[0,0,16,16],"texture":"#t"},"south":{"uv":[16,0,0,16],"texture":"#t"}}}]}

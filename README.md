@@ -1,6 +1,8 @@
+![EasyEconomy](docs/banner.png)
+
 # easyeconomy
 
-a server-side fabric economy mod for minecraft 26.3. geyser friendly by design (see below).
+a server-side fabric economy mod for minecraft 26.1.2, 26.2, 26.3 and 26.4 (the 26.4 jar covers 26.4.1). geyser friendly by design (see below).
 
 - player balances with /balance, /pay and admin /eco
 - physical currency items with a small built-in resource pack. coins are
@@ -17,15 +19,14 @@ needs fabric loader and fabric api on the server only. clients need nothing
 to join and play, but coins carry a custom item model that only the resource
 pack defines: a client without the pack (or without the mod, which bundles
 it) sees coins as the purple-black missing-model cube. names and tooltips are
-still right and money works the same. so take the pack: install the mod on
-the client, or push the pack from the server (see the pack server section in
-config.json). the gui theme is separate and stays optional.
+still right and money works the same. so take the pack: the server offers it
+to players on join (see below), or install the mod on the client.
 
 ## floating Java menus
 
-`worldMenus` defaults to `true`. Host the generated `easyeconomy-pack.zip` from the server's `easyeconomy/` directory, set `resource-pack` and `resource-pack-sha1` in `server.properties` to its URL and the hash logged at startup, then restart. Players can decline the pack (`require-resource-pack=false`); those players get the classic menus. The matching server pack has to report that it loaded. A client-only pack by itself doesn't switch menus. The textured chest skin also requires the matching server pack; if it is absent, has a different hash, or could not load, the chest uses normal Minecraft items and text.
+`worldMenus` defaults to `true`. The resource pack sets itself up: players are offered it when they join and download it over the Minecraft port, so there is nothing to host and no extra port to open. It is sent as its own optional pack, next to any pack in `server.properties`. Players who decline it, or whose download fails, get the chest menus and a private message saying why. Behind a Velocity or BungeeCord proxy the automatic download can't reach the server: host `easyeconomy/easyeconomy-pack.zip` yourself and set `packUrl` to its link. `autoPack=false` turns it off. Upgrading from 2.0 or a 2.1 build: if `server.properties` points at an old EasyEconomy pack, clear `resource-pack` and `resource-pack-sha1` and set `require-resource-pack=false`, or players are asked twice.
 
-Aim at a button and click. Sneak or click the close button to leave. The menu is anchored in the world in front of you, so make some room before opening it; the stock Java crosshair remains your aim point. The server doesn't move your player or change your game mode. Buy and sell actions show the exact total before you confirm. Admins can open the Shop and Settings tabs with `/easyeconomy config`. Text settings and item IDs use a short private in-game chat prompt, while prices, limits and toggles have controls in the menu.
+Aim at a button and click. Sneak or click the close button to leave. The menu is anchored in the world in front of you, and closes if you walk more than 2.6 blocks from where you opened it. The stock Java crosshair remains your aim point. The server doesn't move your player or change your game mode. Buy and sell actions show the exact total before you confirm. Admins can open the Shop and Settings tabs with `/easyeconomy config`. Text settings and item IDs use a short private in-game chat prompt, while prices, limits and toggles have controls in the menu.
 
 ## geyser and bedrock players
 
@@ -176,9 +177,8 @@ a jvm flag and never active in normal play.
   verification may not match; the code then logs once and degrades to a
   plain forced save, so it is not unconditionally fail-closed and the
   guarantees above no longer hold in the degraded mode.
-- the built-in pack server is off by default and serves only the one pack
-  file, rate-limited. for anything serious, host the pack externally and
-  put the url in server.properties; the config documents how.
+- the automatic pack download goes over the Minecraft port, so it can't work
+  through a Velocity or BungeeCord proxy. set `packUrl` there.
 - challenge progress polls stats once per second, so rewards land up to a
   second late. progress only counts what happens after a player is first
   seen; existing stats never complete a challenge.
@@ -187,8 +187,8 @@ a jvm flag and never active in normal play.
 - /withdraw refuses when the coins cannot fit in your main inventory;
   huge amounts in small denominations need many free slots. set
   denominations that fit your max balance.
-- bedrock players use the same chest guis through geyser; there is no
-  bedrock-native form ui. floodgate integration is logging only.
+- floating menus are Java only. bedrock players get native forms where
+  supported, otherwise the chest menus.
 - admin mistakes are corrected with /eco; the ledger records every change.
 - shop menus reopen after a successful buy or sale so the title balance
   and buy limits repaint. a stack riding the cursor at that moment

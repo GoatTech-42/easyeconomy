@@ -80,6 +80,10 @@ public final class ConfigManager {
 					config.autosaveMinutes, defaults.autosaveMinutes);
 			config.autosaveMinutes = defaults.autosaveMinutes;
 		}
+		if (config.marketTaxPercent < 0 || config.marketTaxPercent > 90) {
+			EasyEconomyMod.LOGGER.error("marketTaxPercent must be 0-90 ({}), using 0", config.marketTaxPercent);
+			config.marketTaxPercent = 0;
+		}
 		if (config.maxListingsPerPlayer < 1) {
 			EasyEconomyMod.LOGGER.error("maxListingsPerPlayer must be at least 1 ({}), using {}",
 					config.maxListingsPerPlayer, defaults.maxListingsPerPlayer);
@@ -97,6 +101,11 @@ public final class ConfigManager {
 					config.currencyBaseItem, defaults.currencyBaseItem);
 			config.currencyBaseItem = defaults.currencyBaseItem;
 		}
+		if (config.packUrl == null || !config.packUrl.isBlank() && !config.packUrl.trim().matches("https?://\\S+")) {
+			EasyEconomyMod.LOGGER.warn("packUrl is not an http(s) link, using the automatic download");
+			config.packUrl = "";
+		}
+		config.packUrl = config.packUrl.trim();
 		if (config.packServer == null) {
 			config.packServer = new EeConfig.PackServer();
 		}

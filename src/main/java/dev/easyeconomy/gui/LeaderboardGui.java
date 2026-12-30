@@ -31,8 +31,10 @@ public final class LeaderboardGui extends MenuGui {
 				.map(r -> "Your rank: #" + r.rank()).orElse("Your rank: unranked");
 		for (int i = 0; i < CAPACITY && page * CAPACITY + i < rows.size(); i++) {
 			BalanceBoard.Row r = rows.get(page * CAPACITY + i);
-			set(i, display(r.id().equals(player.getUUID()) ? Items.PLAYER_HEAD : Items.GOLD_NUGGET,
-					"#" + r.rank() + "  " + r.name(), List.of(economy.format(r.balance()))));
+			var entry = display(Items.PLAYER_HEAD, "#" + r.rank() + "  " + r.name(), List.of(economy.format(r.balance())));
+			entry.set(net.minecraft.core.component.DataComponents.PROFILE, dev.easyeconomy.util.Heads
+					.of(player.level().getServer(), r.id()).get(net.minecraft.core.component.DataComponents.PROFILE));
+			set(i, entry);
 		}
 		if (rows.isEmpty()) set(4, display(Items.PAPER, "No ranked accounts yet", List.of()));
 		if (page > 0) set(9, display(Items.ARROW, "Previous page", List.of()));

@@ -33,12 +33,13 @@ import java.util.Set;
 import static dev.easyeconomy.gui.world.WorldCanvas.*;
 import static dev.easyeconomy.gui.world.WorldCanvas.Surface.*;
 
-/** Private, read-only prototype to verify the renderer and input in a stock Java client. */
+/** Viewer-only economy menu for stock Java clients. */
 public final class WorldMenu {
 	private static final Map<ServerPlayer, WorldMenu> OPEN = new IdentityHashMap<>();
 	private static final int SESSION_TICKS = 20 * 60;
 	private static final int HURT_COOLDOWN = 20 * 5;
-	private static final double LEASH_SQUARED = 1.3 * 1.3;
+	static final double LEASH = 2.6;
+	private static final double LEASH_SQUARED = LEASH * LEASH;
 	private static final Map<ServerPlayer, Long> LAST_HURT = new IdentityHashMap<>();
 	private final ServerPlayer player;
 	private final ServerLevel level;
@@ -46,6 +47,9 @@ public final class WorldMenu {
 	private final Vec3 eye;
 	private final MenuPlane plane;
 	private final PrivateDisplays displays;
+	private final PrivateDisplays highlight;
+	private final WorldCanvas highlightCanvas;
+	private Target hovered;
 	private final WorldCanvas canvas;
 	private final List<Target> targets = new ArrayList<>();
 	public enum Tab { SHOP, MARKET, SELL, CHALLENGES, ADMIN, LEADERBOARD }
@@ -92,7 +96,14 @@ public final class WorldMenu {
 	private ChallengeTrack challengeTrack = ChallengeTrack.ALL;
 	private int leaderboardPage;
 	private long lastClick;
+	private MenuSound feedback = MenuSound.CLICK;
 	private long expires;
+	private static final int INTRO_TICKS = Paper.WAD + 6;
+	/** Paper unfold and crumple; false keeps the coin title and the collapse to a point. */
+	private static final boolean PAPER = !Paper.STYLE.equals("none");
+	private long introUntil;
+	private Runnable introMotion;
+	private boolean shellBuilt;
 
 	private record Target(int x, int y, int w, int h, Runnable action) { }
 
@@ -104,6 +115,8 @@ public final class WorldMenu {
 		plane = MenuPlane.capture(player.getEyePosition(), player.getYRot(), player.getXRot());
 		displays = new PrivateDisplays(player, plane);
 		canvas = new WorldCanvas(displays);
+		highlight = new PrivateDisplays(player, plane);
+		highlightCanvas = new WorldCanvas(highlight);
 		expires = level.getGameTime() + SESSION_TICKS;
 		selectDefaultCategory();
 	}
@@ -112,9 +125,37 @@ public final class WorldMenu {
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
 			LAST_HURT.entrySet().removeIf(e -> e.getKey().level().getGameTime() > e.getValue() + HURT_COOLDOWN);
 			TEXT.entrySet().removeIf(e -> e.getKey().level().getGameTime() > e.getValue().expires());
+			advanceClosing();
 			for (var e : List.copyOf(OPEN.entrySet())) {
 				var scene = e.getValue();
-				if (!scene.valid() || e.getKey().isShiftKeyDown()) close(e.getKey());
+				scene.displays.tick();
+				scene.highlight.tick();
+				if (scene.introUntil == 0 && OPEN.get(e.getKey()) == scene) scene.hover();
+				if (e.getKey().isShiftKeyDown() || scene.walkedAway()) scene.closeByPlayer();
+				else if (!scene.valid()) close(e.getKey());
+				else if (scene.introUntil != 0 && scene.level.getGameTime() >= scene.introUntil) {
+					scene.introUntil = 0;
+					scene.introMotion = null;
+					try {
+						if (PAPER) {
+							scene.canvas.panel(0, 0, 1040, 588, 0, BACKPLATE);
+							scene.displays.paperToBackplate();
+						} else scene.draw();
+					}
+					catch (RuntimeException error) {
+						EasyEconomyMod.LOGGER.error("World menu intro could not finish for {}", e.getKey().getUUID(), error);
+						close(e.getKey());
+					}
+				} else if (PAPER && scene.introUntil != 0) {
+					// Hold the wad long enough to be drawn, then open it one frame a tick.
+					int frame = (int) Math.min(Paper.WAD, scene.introUntil - 1 - scene.level.getGameTime());
+					if (frame < Paper.WAD) scene.displays.fold(Math.max(0, frame));
+				} else if (scene.introMotion != null && scene.level.getGameTime() >= scene.introUntil - INTRO_TICKS + 6) {
+					var motion = scene.introMotion;
+					scene.introMotion = null;
+					try { motion.run(); }
+					catch (RuntimeException error) { EasyEconomyMod.LOGGER.warn("World menu intro motion unavailable", error); }
+				}
 			}
 		});
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> forget(handler.player));
@@ -151,6 +192,7 @@ public final class WorldMenu {
 		close(player);
 		var scene = new WorldMenu(player);
 		scene.tab = tab;
+		scene.introUntil = scene.level.getGameTime() + INTRO_TICKS;
 		OPEN.put(player, scene);
 		try { scene.draw(); }
 		catch (RuntimeException error) {
@@ -158,17 +200,67 @@ public final class WorldMenu {
 			close(player);
 			return;
 		}
-		player.sendOverlayMessage(Component.literal("Click to choose. Sneak to close."));
+		MenuSound.OPEN.play(player);
+	}
+
+	private static final int CLOSE_TICKS = 8;
+	private static final Map<ServerPlayer, Closing> CLOSING = new IdentityHashMap<>();
+	private static final class Closing {
+		final PrivateDisplays displays;
+		int age;
+		boolean crumple;
+		Closing(PrivateDisplays displays) { this.displays = displays; }
+	}
+
+	/** Draw the whole window into its middle point. Clicks stop working at once. */
+	private static void dismiss(ServerPlayer player) {
+		var scene = OPEN.remove(player);
+		WorldInput.unbind(player);
+		if (scene == null) return;
+		scene.highlight.close();
+		scene.displays.beginDismiss();
+		boolean crumple = PAPER && scene.introUntil == 0;
+		if (crumple) scene.displays.cutIntoPaper();
+		else if (!PAPER || scene.introUntil == 0) scene.displays.collapse(.004f, .004f, CLOSE_TICKS, -1);
+		else {
+			scene.displays.close();
+			return;
+		}
+		var closing = new Closing(scene.displays);
+		closing.crumple = crumple;
+		CLOSING.put(player, closing);
+	}
+
+	private static void advanceClosing() {
+		for (var it = CLOSING.entrySet().iterator(); it.hasNext(); ) {
+			var e = it.next();
+			var closing = e.getValue();
+			closing.age++;
+			// The fold shuts half again as fast as it opens.
+			boolean quick = Paper.STYLE.equals("fold");
+			int frame = quick ? (closing.age - 1) * 3 / 2 : closing.age - 1;
+			if (closing.crumple && closing.age >= 2 && frame <= Paper.END + (quick ? 1 : 0)) closing.displays.fold(Math.min(frame, Paper.END));
+			if (closing.age >= (closing.crumple ? (quick ? Paper.END * 2 / 3 : Paper.END) + 3 : CLOSE_TICKS + 2) || !e.getKey().isAlive() || e.getKey().hasDisconnected()) {
+				closing.displays.close();
+				it.remove();
+			}
+		}
 	}
 
 	public static void close(ServerPlayer player) {
+		var closing = CLOSING.remove(player);
+		if (closing != null) closing.displays.close();
 		var scene = OPEN.remove(player);
 		WorldInput.unbind(player);
-		if (scene != null) scene.displays.close();
+		if (scene != null) {
+			scene.highlight.close();
+			scene.displays.close();
+		}
 	}
 
 	private static void forget(ServerPlayer player) {
 		OPEN.remove(player);
+		CLOSING.remove(player);
 		WorldInput.unbind(player);
 		TEXT.remove(player);
 		LAST_HURT.remove(player);
@@ -182,6 +274,17 @@ public final class WorldMenu {
 	private static boolean standing(ServerPlayer player) {
 		return player.onGround() && !player.isSpectator() && !player.getAbilities().flying
 				&& !player.isPassenger() && !player.isSwimming() && !player.isSleeping() && player.fallDistance == 0;
+	}
+
+	private boolean walkedAway() {
+		return player.isAlive() && !player.hasDisconnected() && player.level() == level
+				&& player.position().distanceToSqr(origin) > LEASH_SQUARED;
+	}
+
+	private void closeByPlayer() {
+		feedback = MenuSound.SILENT;
+		MenuSound.CLOSE.play(player);
+		dismiss(player);
 	}
 
 	private boolean valid() {
@@ -200,7 +303,9 @@ public final class WorldMenu {
 	}
 
 	private void click() {
-		if (!valid() || player.isShiftKeyDown()) { close(player); return; }
+		if (PAPER && introUntil != 0) return;
+		if (player.isShiftKeyDown() || walkedAway()) { closeByPlayer(); return; }
+		if (!valid()) { close(player); return; }
 		var cursor = plane.pick(player.getEyePosition(), player.getYRot(), player.getXRot());
 		if (cursor == null || !cursor.inside(0, 0, MenuPlane.WIDTH, MenuPlane.HEIGHT)) return;
 		// Don't let a rendered-through-terrain legend become a clickable blind button.
@@ -215,12 +320,15 @@ public final class WorldMenu {
 		for (Target t : targets) {
 			if (cursor.inside(t.x, t.y, t.w, t.h)) {
 				try {
+					feedback = MenuSound.CLICK;
 					t.action.run();
 					if (OPEN.get(player) == this) draw();
+					feedback.play(player);
 				} catch (RuntimeException error) {
 					EasyEconomyMod.LOGGER.error("World menu failed for {}", player.getUUID(), error);
 					close(player);
 					status("EasyEconomy menu closed after an error. Check the server log.");
+					MenuSound.REFUSED.play(player);
 				}
 				break;
 			}
@@ -240,27 +348,67 @@ public final class WorldMenu {
 		selected = category == null || category.items.isEmpty() ? null : category.items.getFirst();
 	}
 
+	/** Lights up whatever the viewer is aiming at. */
+	private void hover() {
+		var cursor = plane.pick(player.getEyePosition(), player.getYRot(), player.getXRot());
+		Target over = null;
+		if (cursor != null) {
+			for (Target t : targets) {
+				if (cursor.inside(t.x, t.y, t.w, t.h)) { over = t; break; }
+			}
+		}
+		if (java.util.Objects.equals(over, hovered)) return;
+		hovered = over;
+		if (over == null) { highlight.close(); return; }
+		if (canvas.hover(highlightCanvas, over.x, over.y, over.w, over.h)) highlight.publish();
+		else highlight.close();
+	}
+
 	private void draw() {
 		targets.clear();
+		canvas.clear();
+		hovered = null;
+		highlight.close();
 		selectDefaultCategory();
-		canvas.panel(0, 0, 1040, 588, 0, BACKPLATE);
-		canvas.icon(46, 42, .013, 32, new ItemStack(Items.GOLD_NUGGET));
-		left(66, 42, "EasyEconomy", 25, WHITE);
-		if (reviewAction == null && saveNumber == null) {
-			button(237, 22, 138, 42, "Top · " + dev.easyeconomy.economy.EconomyCore.compact(balance()),
-					tab == Tab.LEADERBOARD, () -> choose(Tab.LEADERBOARD));
+		if (!shellBuilt) {
+			if (PAPER && introUntil != 0) {
+				displays.paper(Paper.WAD);
+			} else {
+				canvas.panel(0, 0, 1040, 588, 0, BACKPLATE);
+				displays.pinLast();
+			}
+			{
+				int hitbox = displays.hitbox(eye);
+				displays.pinLast();
+				WorldInput.bind(player, hitbox, this::click);
+			}
+			shellBuilt = true;
 		}
-		button(957, 22, 55, 42, "×", false, () -> close(player));
+		if (!PAPER && introUntil != 0) {
+			introMotion = displays.introCoin(520, 130, .00342, .05f, .40f, .10f, new ItemStack(Items.GOLD_NUGGET));
+			bold(520, 270, "EasyEconomy", 860, 55, WHITE);
+			button(980, 21, 36, 32, "×", false, this::closeByPlayer);
+			publish();
+			return;
+		}
+		canvas.icon(40, 37, .019, 52, new ItemStack(Items.GOLD_NUGGET));
+		left(64, 26, "Your balance", 13, SUBTLE);
+		String balanceLabel = coins(balance());
+		int balanceSize = 27;
+		while (balanceSize > 15 && WorldAssets.width(balanceLabel, balanceSize, true) > 280) balanceSize--;
+		boldLeft(64, 49, balanceLabel, 280, balanceSize);
+		button(980, 21, 36, 32, "×", false, this::closeByPlayer);
 		if (reviewAction != null) {
 			renderReview();
 		} else if (saveNumber != null && admin()) {
 			renderNumber();
 		} else {
-			button(407, 22, 91, 42, "Shop", tab == Tab.SHOP, () -> choose(Tab.SHOP));
-			button(507, 22, 104, 42, "Market", tab == Tab.MARKET, () -> choose(Tab.MARKET));
-			button(620, 22, 77, 42, "Sell", tab == Tab.SELL, () -> choose(Tab.SELL));
-			button(706, 22, 138, 42, "Challenges", tab == Tab.CHALLENGES, () -> choose(Tab.CHALLENGES));
-			if (admin()) button(853, 22, 95, 42, "Admin", tab == Tab.ADMIN, () -> choose(Tab.ADMIN));
+			nav(396, 80, "Shop", Tab.SHOP);
+			nav(482, 90, "Market", Tab.MARKET);
+			nav(578, 72, "Sell", Tab.SELL);
+			nav(656, 128, "Challenges", Tab.CHALLENGES);
+			nav(790, 66, "Top", Tab.LEADERBOARD);
+			if (admin()) nav(862, 84, "Admin", Tab.ADMIN);
 			switch (tab) {
 				case SHOP -> renderShop();
 				case SELL -> renderSell();
@@ -270,26 +418,25 @@ public final class WorldMenu {
 				case ADMIN -> renderAdmin();
 			}
 		}
-		WorldInput.bind(player, displays.hitbox(eye), this::click);
+		publish();
+	}
+
+	private void publish() {
+		if (PAPER && introUntil != 0) displays.crumpleQueued(Paper.WAD);
 		displays.publish();
 	}
 
 	private void renderShop() {
 		var shop = EasyEconomyMod.shop();
 		var categories = shop.config().categories;
-		categoryPage = page(categoryPage, categories.size(), 8);
-		for (int i = 0; i < 8 && categoryPage * 8 + i < categories.size(); i++) {
-			var c = categories.get(categoryPage * 8 + i);
-			int y = 92 + i * 51;
-			boolean active = category == c;
-			canvas.panel(23, y, 185, 43, .005, active ? PRIMARY : BUTTON);
-			var item = shop.itemById(c.icon);
-			canvas.icon(45, y + 21, .018, 27, new ItemStack(item == null ? Items.CHEST : item));
-			left(68, y + 22, WorldAssets.fit(c.name, 132, 17), 17, active ? INK : WHITE);
-			hit(23, y, 185, 43, () -> selectCategory(c));
+		categoryPage = page(categoryPage, categories.size(), 9);
+		for (int i = 0; i < 9 && categoryPage * 9 + i < categories.size(); i++) {
+			var c = categories.get(categoryPage * 9 + i);
+			rail(i, c.name, category == c, () -> selectCategory(c));
 		}
-		pager(25, 526, 185, categoryPage, categories.size(), 8, p -> categoryPage = p);
-		if (category == null) { text(530, 285, "Shop is empty", 29, SUBTLE); return; }
+		pager(19, 520, 181, categoryPage, categories.size(), 9, p -> categoryPage = p);
+		if (category == null) { title(227, "Shop", "No categories yet"); return; }
+		title(227, group == null ? category.name : group, "Pick an item to buy");
 
 		List<ShopConfig.Entry> entries = new ArrayList<>();
 		Set<String> groups = new HashSet<>();
@@ -297,61 +444,70 @@ public final class WorldMenu {
 			if (group == null && (item.fromGroup == null || groups.add(item.fromGroup))) entries.add(item);
 			else if (group != null && group.equals(item.fromGroup)) entries.add(item);
 		}
-		if (group != null) button(224, 510, 141, 41, "Back", false, () -> selectCategory(category));
+		if (group != null) button(227, 546, 70, 34, "Back", false, () -> selectCategory(category));
 		itemPage = page(itemPage, entries.size(), 9);
-		for (int i = 0; i < 9 && itemPage * 9 + i < entries.size(); i++) {
-			var item = entries.get(itemPage * 9 + i);
-			int x = 224 + (i % 3) * 156, y = 92 + (i / 3) * 137;
-			canvas.panel(x, y, 146, 128, .007, item == selected ? SELECTED : TILE);
-			canvas.icon(x + 73, y + 47, .02, 62, new ItemStack(shop.itemOf(item)));
+		var visible = entries.subList(itemPage * 9, Math.min(entries.size(), itemPage * 9 + 9));
+		if (!visible.contains(selected)) { selected = visible.isEmpty() ? null : visible.getFirst(); quantity = 1; }
+		for (int i = 0; i < visible.size(); i++) {
+			var item = visible.get(i);
+			int x = 227 + (i % 3) * 160, y = 154 + (i / 3) * 132;
+			canvas.panel(x, y, 150, 122, .007, item == selected ? SELECTED : TILE);
 			String name = group == null && item.fromGroup != null ? item.fromGroup : ItemNames.pretty(item.item);
-			text(x + 73, y + 92, WorldAssets.fit(name, 136, 17), 17, WHITE);
-			text(x + 73, y + 112, item.buyPrice > 0 ? Long.toString(item.buyPrice) : "Sell only", 17, SUBTLE);
-			hit(x, y, 146, 128, () -> { selected = item; quantity = 1; });
+			int labelSize = WorldAssets.width(name, 15, true) <= 136 ? 15 : 14;
+			var lines = WorldAssets.twoLines(name, 136, labelSize);
+			canvas.icon(x + 75, y + (lines.length == 1 ? 42 : 37), .02, 53, new ItemStack(shop.itemOf(item)));
+			if (lines.length == 1) bold(x + 75, y + 84, lines[0], 136, labelSize, WHITE);
+			else {
+				bold(x + 75, y + 73, lines[0], 136, 14, WHITE);
+				bold(x + 75, y + 89, lines[1], 136, 14, WHITE);
+			}
+			text(x + 75, y + 106, item.buyPrice > 0 ? WorldAssets.fit(coins(item.buyPrice), 136, 13) : "Sell only", 13, SUBTLE);
+			hit(x, y, 150, 122, () -> { selected = item; quantity = 1; });
 		}
-		pager(375, 511, 307, itemPage, entries.size(), 9, p -> itemPage = p);
-		if (selected == null) return;
+		pageTop(itemPage, entries.size(), 9, p -> itemPage = p);
+		if (selected == null) { text(620, 300, "No items here", 18, SUBTLE); return; }
 		var entry = selected;
-		canvas.panel(703, 92, 310, 459, .009, DETAIL);
-		canvas.icon(858, 203, .023, 108, new ItemStack(shop.itemOf(entry)));
+		canvas.panel(715, 154, 299, 386, .009, DETAIL);
+		canvas.icon(864, 214, .023, 94, new ItemStack(shop.itemOf(entry)));
 		String name = group == null && entry.fromGroup != null ? entry.fromGroup : ItemNames.pretty(entry.item);
-		text(858, 278, fit(name, 21), 24, WHITE);
-		text(858, 333, entry.buyPrice > 0 ? "Buy · " + entry.buyPrice + " each" : "Not for sale", 21, SUBTLE);
-		text(858, 366, entry.sellPrice > 0 ? "Server pays · " + entry.sellPrice + " each" : "No server buyback", 21, SUBTLE);
+		if (WorldAssets.width(name, 23, true) <= 272) bold(864, 282, name, 272, 23, WHITE);
+		else {
+			var lines = WorldAssets.twoLines(name, 272, 19);
+			if (lines.length == 1) bold(864, 282, lines[0], 272, 19, WHITE);
+			else { bold(864, 272, lines[0], 272, 19, WHITE); bold(864, 293, lines[1], 272, 19, WHITE); }
+		}
+		text(864, 312, entry.buyPrice > 0 ? WorldAssets.fit(coins(entry.buyPrice) + " each", 275, 16) : "Not for sale", 16, SUBTLE);
+		if (entry.sellPrice > 0) {
+			int sellLeft = shop.sellRemaining(player.getUUID(), entry.item);
+			text(864, 334, WorldAssets.fit("Sells for " + coins(entry.sellPrice) + (sellLeft < 0 ? "" : " · " + sellLeft + " left"), 275, 14), 14, SUBTLE);
+		}
 		int limit = shop.limitRemaining(player.getUUID(), entry);
-		if (limit >= 0) text(858, 399, "Limit left · " + limit, 20, SUBTLE);
+		if (limit >= 0) text(864, 388, "Limit left: " + limit, 14, SUBTLE);
 		if (group == null && entry.fromGroup != null) {
-			button(734, 477, 248, 42, "Show items", true, () -> { group = entry.fromGroup; itemPage = 0; });
+			button(732, 400, 265, 46, "Show items", true, () -> { group = entry.fromGroup; itemPage = 0; });
 			return;
 		}
-		long sellable = WorldSales.scan(player, shop.config()).values().stream()
-				.filter(line -> line.entry().item.equals(entry.item)).mapToInt(line -> line.stack().getCount()).sum();
-		if (sellable > 0) button(724, 510, 267, 34, "Select " + sellable + " to sell", false, () -> {
-			choose(Tab.SELL);
-			for (var line : WorldSales.scan(player, shop.config()).values()) {
-				if (line.entry().item.equals(entry.item)) sellLines.put(line.slot(), line);
-			}
-		});
 		if (entry.buyPrice <= 0) return;
 		int max = (int) Math.min(64L, balance() / entry.buyPrice);
 		if (limit >= 0) max = Math.min(max, limit);
 		if (max <= 0) {
-			text(858, 493, limit == 0 ? "Buy limit reached" : "Not enough " + moneyName(), 21, SUBTLE);
+			text(864, 423, limit == 0 ? "Buy limit reached" : "Not enough " + moneyName(), 16, SUBTLE);
 			return;
 		}
 		quantity = Math.min(quantity, max);
 		int[] choices = java.util.stream.IntStream.of(1, Math.min(16, max), max).distinct().toArray();
 		for (int i = 0; i < choices.length; i++) {
 			int n = choices[i];
-			button(724 + i * 92, 419, 82, 36, Integer.toString(n), quantity == n, () -> quantity = n);
+			button(732 + i * 91, 350, 83, 36, Integer.toString(n), quantity == n, () -> quantity = n);
 		}
 		int count = quantity;
 		long total = count * entry.buyPrice; // bounded by available balance above
 		ShopConfig snapshot = shop.config();
-		button(724, 463, 267, 43, "Buy " + count + " for " + total, true,
+		button(732, 400, 265, 46, "Buy " + count + " for " + coins(total), true,
 				() -> review("Buy " + count + " × " + name, "Total: " + coins(total), () -> {
-					if (snapshot != shop.config()) { status("The shop changed. Review the new prices."); return; }
+					if (snapshot != shop.config()) { result(false, MenuSound.TRADE); status("The shop changed. Review the new prices."); return; }
 					var result = shop.buy(player, player.level(), entry, count);
+					result(result == dev.easyeconomy.shop.ShopService.BuyResult.OK, MenuSound.TRADE);
 					status(switch (result) {
 						case OK -> "Bought " + count + " × " + name + " for " + coins(total) + ".";
 						case OK_PARTIAL, OK_SAVE_UNVERIFIED, OK_PARTIAL_SAVE_UNVERIFIED -> "Purchase recorded, but delivery or inventory save needs an admin check.";
@@ -366,8 +522,12 @@ public final class WorldMenu {
 
 	private boolean admin() { return dev.easyeconomy.admin.AdminConfigGui.allowed(player); }
 	private long balance() { return EasyEconomyMod.economy().core().balance(player.getUUID()); }
-	private String coins(long amount) { return EasyEconomyMod.economy().format(amount); }
+	private String coins(long amount) {
+		var cfg = ConfigManager.get();
+		return String.format(java.util.Locale.ROOT, "%,d %s", amount, amount == 1 ? cfg.currencySingular : cfg.currencyPlural);
+	}
 	private String moneyName() { return dev.easyeconomy.config.ConfigManager.get().currencyPlural; }
+	private void result(boolean ok, MenuSound success) { feedback = ok ? success : MenuSound.REFUSED; }
 	private void status(String message) { player.sendSystemMessage(Component.literal(message)); }
 
 	private void choose(Tab next) {
@@ -385,8 +545,8 @@ public final class WorldMenu {
 
 	private void renderReview() {
 		canvas.panel(184, 132, 672, 320, .007, DETAIL);
-		text(520, 195, fit(reviewTitle, 38), 27, WHITE);
-		text(520, 253, fit(reviewDetail, 55), 21, SUBTLE);
+		bold(520, 195, reviewTitle, 630, 27, WHITE);
+		text(520, 253, WorldAssets.fit(reviewDetail, 625, 17), 17, SUBTLE);
 		button(276, 332, 222, 51, "Back", false, () -> reviewAction = null);
 		button(542, 332, 222, 51, "Confirm", true, () -> {
 			Runnable action = reviewAction;
@@ -411,8 +571,7 @@ public final class WorldMenu {
 			var f = fields.get(settingsPage * 7 + i);
 			int y = 142 + i * 52;
 			canvas.panel(23, y, 440, 43, .007, f == field ? SELECTED : TILE);
-			canvas.icon(51, y + 22, .019, 30, new ItemStack(f.carrier()));
-			left(80, y + 21, WorldAssets.fit(f.label(), 210, 18), 18, WHITE);
+			boldLeft(43, y + 21, f.label(), 229, 17);
 			right(447, y + 21, WorldAssets.fit(AdminConfigGui.valueText(config, f).replace("minecraft:", ""), 150, 16), 16, SUBTLE);
 			hit(23, y, 440, 43, () -> field = f);
 		}
@@ -420,18 +579,17 @@ public final class WorldMenu {
 		if (field == null) { text(734, 292, "Select a setting", 26, SUBTLE); return; }
 		var f = field;
 		canvas.panel(480, 141, 532, 400, .008, DETAIL);
-		canvas.icon(746, 205, .018, 61, new ItemStack(f.carrier()));
-		text(746, 263, f.label(), 26, WHITE);
+		bold(746, 229, f.label(), 490, 26, WHITE);
 		text(746, 317, WorldAssets.fit(AdminConfigGui.valueText(config, f), 500, 21), 21, SUBTLE);
 		if (f.note() != null) text(746, 366, fit(f.note(), 54), 17, SUBTLE);
-		button(603, 435, 286, 47, "Edit value", true, () -> {
+		button(603, 424, 286, 47, "Edit value", true, () -> {
 			switch (f.kind()) {
 				case TOGGLE -> {
 					boolean next = !AdminConfigGui.getToggle(config, f.key());
 					review(f.label(), next ? "Turn on" : "Turn off", () -> {
 						var candidate = config.copy();
 						AdminConfigGui.setToggle(candidate, f.key(), next);
-						applySetting(config, candidate, f);
+						if (applySetting(config, candidate, f)) feedback = next ? MenuSound.ON : MenuSound.OFF;
 					});
 				}
 				case NUMBER -> editNumber(f.label(), ConfigRules.getNumber(config, f.key()),
@@ -450,11 +608,13 @@ public final class WorldMenu {
 		});
 	}
 
-	private void applySetting(EeConfig old, EeConfig candidate, AdminConfigGui.Field f) {
-		if (!admin()) return;
-		if (ConfigManager.get() != old) { status("Settings changed. Open Settings again to review them."); return; }
-		AdminConfigGui.apply(player, candidate, f.label() + ": " + AdminConfigGui.valueText(candidate, f), f.note());
+	private boolean applySetting(EeConfig old, EeConfig candidate, AdminConfigGui.Field f) {
+		if (!admin()) { result(false, MenuSound.SAVE); return false; }
+		if (ConfigManager.get() != old) { result(false, MenuSound.SAVE); status("Settings changed. Open Settings again to review them."); return false; }
+		boolean saved = AdminConfigGui.apply(player, candidate, f.label() + ": " + AdminConfigGui.valueText(candidate, f), f.note());
+		result(saved, MenuSound.SAVE);
 		if (!ConfigManager.get().worldMenus || !WorldPack.loaded(player)) close(player);
+		return saved;
 	}
 
 	private void editText(String label, Consumer<String> save) {
@@ -498,7 +658,7 @@ public final class WorldMenu {
 
 	private void renderNumber() {
 		canvas.panel(224, 85, 592, 451, .008, DETAIL);
-		text(520, 115, fit(numberText, 41), 26, WHITE);
+		bold(520, 115, numberText, 545, 26, WHITE);
 		text(520, 165, Long.toString(number), 36, WHITE);
 		text(520, 199, minNumber + " to " + maxNumber, 18, SUBTLE);
 		var keys = List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "<");
@@ -594,22 +754,22 @@ public final class WorldMenu {
 		for (int i = 0; i < keys.length; i++) {
 			String key = keys[i], label = labels[i];
 			long value = dev.easyeconomy.shop.ShopRules.getNumber(draft, key);
-			button(719, 211 + 51 * i, 267, 43, label + ": " + value, false, () -> editNumber(label, value,
+			button(719, 203 + 45 * i, 267, 43, label + ": " + value, false, () -> editNumber(label, value,
 					dev.easyeconomy.shop.ShopRules.minFor(key), dev.easyeconomy.shop.ShopRules.maxFor(key),
 					v -> dev.easyeconomy.shop.ShopRules.setNumber(draft, key, v)));
 		}
 		int cat = adminCategory, entry = adminEntry;
-		button(719, 433, 267, 43, "Save item", true, () -> {
+		button(719, 389, 267, 43, "Save item", true, () -> {
 			if (!admin() || current != shop.config()) { status("The shop changed. Review the item again."); return; }
 			var candidate = current.copy();
 			candidate.categories.get(cat).items.set(entry, draft);
-			dev.easyeconomy.admin.ShopAdminGui.apply(player, candidate, "Saved " + ItemNames.pretty(draft.item));
+			result(dev.easyeconomy.admin.ShopAdminGui.apply(player, candidate, "Saved " + ItemNames.pretty(draft.item)), MenuSound.SAVE);
 		});
-		button(719, 486, 267, 36, "Remove item", false, () -> review("Remove " + ItemNames.pretty(draft.item), "This takes the item out of the server shop.", () -> {
+		button(719, 441, 267, 36, "Remove item", false, () -> review("Remove " + ItemNames.pretty(draft.item), "This takes the item out of the server shop.", () -> {
 			if (!admin() || current != shop.config()) { status("The shop changed. Review the item again."); return; }
 			var candidate = current.copy();
 			candidate.categories.get(cat).items.remove(entry);
-			dev.easyeconomy.admin.ShopAdminGui.apply(player, candidate, "Removed " + ItemNames.pretty(draft.item));
+			result(dev.easyeconomy.admin.ShopAdminGui.apply(player, candidate, "Removed " + ItemNames.pretty(draft.item)), MenuSound.SAVE);
 		}));
 	}
 
@@ -624,7 +784,7 @@ public final class WorldMenu {
 		try { edit.accept(candidate); }
 		catch (IllegalArgumentException e) { status("Not applied: " + e.getMessage()); return; }
 		if (ShopGroups.expand(candidate) != 0) { status("Not applied: a category uses an empty or missing group."); return; }
-		dev.easyeconomy.admin.ShopAdminGui.apply(player, candidate, summary);
+		result(dev.easyeconomy.admin.ShopAdminGui.apply(player, candidate, summary), MenuSound.SAVE);
 	}
 
 	private static void requireNoError(String problem) {
@@ -725,7 +885,7 @@ public final class WorldMenu {
 					shopEdit(snapshot, c -> c.categories.get(index).items.stream().filter(e -> g.equals(e.group)).findFirst()
 							.ifPresent(e -> dev.easyeconomy.shop.ShopRules.setNumber(e, key, n)), "Updated group " + g)));
 		}
-		button(426, 478, 440, 40, "Remove group from this category", false, () ->
+		button(426, 450, 440, 40, "Remove group from this category", false, () ->
 			review("Remove " + g + " from shop", "The group itself is kept.", () ->
 				shopEdit(snapshot, c -> c.categories.get(index).items.removeIf(e -> g.equals(e.group) || g.equals(e.fromGroup)), "Removed group from " + category.name)));
 	}
@@ -744,45 +904,53 @@ public final class WorldMenu {
 		var snapshot = shop.config();
 		var stock = WorldSales.scan(player, snapshot);
 		sellLines.values().removeIf(l -> !WorldSales.matches(l, stock.get(l.slot())));
-		left(23, 103, "Sell", 28, WHITE);
-		left(23, 138, "Click stacks to select what you want to sell.", 20, SUBTLE);
+		title(19, "Sell", "Click stacks to pick them");
+		button(432, 83, 100, 34, "Select all", false, () -> sellLines.putAll(stock));
+		button(540, 83, 80, 34, "Clear", false, sellLines::clear);
 		for (int i = 0; i < 36; i++) {
 			int slot = i < 27 ? i + 9 : i - 27;
 			var line = stock.get(slot);
-			int x = 23 + i % 9 * 66, y = 172 + i / 9 * 75 + (i >= 27 ? 10 : 0);
-			cell(x, y, 60, player.getInventory().getItem(slot), sellLines.containsKey(slot), line != null);
-			if (line != null) hit(x, y, 60, 60, () -> {
+			int x = 19 + i % 9 * 67, y = 154 + i / 9 * 67 + (i >= 27 ? 14 : 0);
+			cell(x, y, 61, player.getInventory().getItem(slot), sellLines.containsKey(slot), line != null);
+			if (line != null) hit(x, y, 61, 61, () -> {
 				if (sellLines.remove(slot) == null) sellLines.put(slot, line);
 			});
 		}
-		canvas.panel(638, 92, 374, 451, .007, DETAIL);
-		text(825, 126, "You are selling", 24, WHITE);
-		var groups = new java.util.LinkedHashMap<String, Integer>();
-		for (var line : sellLines.values()) groups.merge(ItemNames.pretty(line.entry().item), line.stack().getCount(), Integer::sum);
+		canvas.panel(638, 154, 376, 386, .007, DETAIL);
+		var groups = new java.util.LinkedHashMap<String, List<WorldSales.Line>>();
+		for (var line : sellLines.values()) groups.computeIfAbsent(line.entry().item, id -> new ArrayList<>()).add(line);
+		if (groups.isEmpty()) left(656, 189, "Nothing selected", 16, SUBTLE);
 		int row = 0;
 		for (var e : groups.entrySet()) {
-			if (row == 5) { text(825, 371, "+ " + (groups.size() - row) + " more item types", 17, SUBTLE); break; }
-			text(825, 175 + 39 * row++, fit(e.getKey(), 21) + " × " + e.getValue(), 20, WHITE);
+			if (row == 3) { left(656, 302, "+ " + (groups.size() - row) + " more", 14, SUBTLE); break; }
+			int y = 186 + 40 * row++;
+			var lines = e.getValue();
+			int count = lines.stream().mapToInt(l -> l.stack().getCount()).sum();
+			canvas.icon(668, y, .02, 28, iconCopy(lines.getFirst().stack()));
+			boldLeft(694, y, ItemNames.pretty(e.getKey()) + " × " + count, 173, 16);
+			long subtotal = WorldSales.total(lines);
+			right(994, y, subtotal < 0 ? "Too large" : WorldAssets.fit(coins(subtotal), 116, 15), 15, SUBTLE);
 		}
 		long value = WorldSales.total(sellLines.values());
-		text(825, 406, value < 0 ? "Total is too large" : "Total: " + coins(value), 24, WHITE);
+		left(656, 350, "Total", 16, SUBTLE);
+		boldRight(996, 350, value < 0 ? "Too large" : coins(value), 281, 25, WHITE);
 		if (value > 0) {
 			var selected = List.copyOf(sellLines.values());
 			int count = selected.stream().mapToInt(l -> l.stack().getCount()).sum();
-			button(668, 434, 313, 42, "Sell for " + value, true,
+			button(656, 388, 340, 48, "Sell for " + coins(value), true,
 					() -> review("Sell " + count + " items", "Total: " + coins(value), () -> {
-						status(WorldSales.sell(player, snapshot, selected, value));
+						var receipt = WorldSales.sell(player, snapshot, selected, value);
+						result(receipt.success(), MenuSound.TRADE);
+						status(receipt.message());
 						sellLines.clear();
 					}));
 		}
-		button(668, 487, 151, 38, "Select all", false, () -> sellLines.putAll(stock));
-		button(830, 487, 151, 38, "Clear", false, sellLines::clear);
 	}
 
 	private void cell(int x, int y, int size, ItemStack stack, boolean selected, boolean enabled) {
 		canvas.panel(x, y, size, size, .009, selected ? SELECTED : enabled ? TILE : DETAIL);
 		if (!stack.isEmpty()) {
-			canvas.icon(x + size / 2, y + size / 2 - 4, .019, enabled ? size - 16 : size - 29, iconCopy(stack));
+			canvas.icon(x + size / 2, y + size / 2 - 2, .019, enabled ? size - 19 : size - 23, iconCopy(stack));
 			if (stack.getCount() > 1) right(x + size - 5, y + size - 12, Integer.toString(stack.getCount()), 14, enabled ? WHITE : SUBTLE);
 		}
 	}
@@ -796,38 +964,30 @@ public final class WorldMenu {
 		var service = EasyEconomyMod.playerShop();
 		var listings = marketMine ? service.of(player.getUUID()) : service.all();
 		var ops = player.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE);
-		left(23, 109, marketMine ? "My listings" : "Player market", 28, WHITE);
-		button(674, 90, 150, 40, marketMine ? "All listings" : "My listings", false, () -> {
-			marketMine = !marketMine;
-			marketPage = 0;
-		});
-		button(836, 90, 175, 40, "List an item", true, () -> {
-			listView = true;
-			listSlot = -1;
-			listStack = ItemStack.EMPTY;
-			listPage = 0;
-			listPrice = 0;
-		});
-		marketPage = page(marketPage, listings.size(), 5);
+		marketRail();
+		title(227, marketMine ? "My listings" : "Market", marketMine ? "Manage the items you're selling" : "Buy from other players");
+		marketPage = page(marketPage, listings.size(), 4);
 		if (listings.isEmpty()) text(520, 312, "No listings yet", 26, SUBTLE);
-		for (int i = 0; i < 5 && marketPage * 5 + i < listings.size(); i++) {
-			var listing = listings.get(marketPage * 5 + i);
+		for (int i = 0; i < 4 && marketPage * 4 + i < listings.size(); i++) {
+			var listing = listings.get(marketPage * 4 + i);
 			ItemStack stack = listing.stack(ops);
 			String name = label(stack);
 			boolean own = listing.seller.equals(player.getUUID());
-			int y = 148 + i * 72;
-			canvas.panel(23, y, 988, 62, .009, TILE);
-			canvas.icon(66, y + 31, .019, 46, iconCopy(stack));
-			left(104, y + 31, WorldAssets.fit(name, 370, 20), 20, WHITE);
-			left(500, y + 31, WorldAssets.fit(listing.sellerName, 180, 18), 18, SUBTLE);
-			right(868, y + 31, WorldAssets.fit(coins(listing.price), 180, 20), 20, WHITE);
-			button(889, y + 11, 100, 40, own ? "Cancel" : "Buy", false, () ->
+			int y = 154 + i * 77;
+			itemRow(y, stack, name, own ? "Your listing" : "From " + listing.sellerName, 430);
+			right(890, y + 33, WorldAssets.fit(coins(listing.price), 150, 17), 17, WHITE);
+			button(912, y + 16, 86, 35, own ? "Cancel" : "Buy", false, () ->
 				review((own ? "Cancel: " : "Buy: ") + name,
 						own ? "The stack will be returned to you." : "From " + listing.sellerName + " for " + coins(listing.price),
 						() -> {
-							if (own) status(service.cancel(player, listing.id)
-									? "Listing cancelled. Item returned." : "Could not cancel this listing. Check inventory space.");
-							else status(switch (service.buy(player, listing.id)) {
+							if (own) {
+								boolean cancelled = service.cancel(player, listing.id);
+								result(cancelled, MenuSound.CLICK);
+								status(cancelled ? "Listing cancelled. Item returned." : "Could not cancel this listing. Check inventory space.");
+							} else {
+							var receipt = service.buy(player, listing.id);
+							result(receipt == dev.easyeconomy.pshop.PlayerShopService.BuyResult.OK, MenuSound.TRADE);
+							status(switch (receipt) {
 								case OK -> "Bought " + name + " from " + listing.sellerName + " for " + coins(listing.price) + ".";
 								case NOT_FOUND -> "This listing is gone.";
 								case OWN_LISTING -> "That listing is yours.";
@@ -836,9 +996,10 @@ public final class WorldMenu {
 								case NO_ROOM -> "Your inventory is full.";
 								case FAILED -> "The sale couldn't be completed.";
 							});
+							}
 						}));
 		}
-		pager(330, 521, 380, marketPage, listings.size(), 5, p -> marketPage = p);
+		pageTop(marketPage, listings.size(), 4, p -> marketPage = p);
 	}
 
 	private static String label(ItemStack stack) {
@@ -854,8 +1015,8 @@ public final class WorldMenu {
 			listSlot = -1;
 			listStack = ItemStack.EMPTY;
 		}
-		left(23, 101, "List an item", 28, WHITE);
-		left(23, 134, "Pick a stack from your inventory, then set its price.", 19, SUBTLE);
+		marketRail();
+		title(227, "List an item", "Pick a stack, then set its price");
 		var slots = new ArrayList<Integer>();
 		for (int i = 0; i < 36; i++) {
 			var stack = inv.getItem(i);
@@ -865,20 +1026,20 @@ public final class WorldMenu {
 		for (int i = 0; i < 16 && listPage * 16 + i < slots.size(); i++) {
 			int slot = slots.get(listPage * 16 + i);
 			var stack = inv.getItem(slot);
-			int x = 23 + i % 4 * 82, y = 161 + i / 4 * 82;
-			cell(x, y, 74, stack, listSlot == slot, true);
+			int x = 227 + i % 4 * 67, y = 161 + i / 4 * 67;
+			cell(x, y, 61, stack, listSlot == slot, true);
 			ItemStack shown = stack.copy();
-			hit(x, y, 74, 74, () -> { listSlot = slot; listStack = shown; });
+			hit(x, y, 61, 61, () -> { listSlot = slot; listStack = shown; });
 		}
-		pager(23, 493, 320, listPage, slots.size(), 16, p -> listPage = p);
-		button(23, 535, 123, 36, "Back", false, () -> listView = false);
-		canvas.panel(370, 161, 303, 358, .008, DETAIL);
-		text(521, 190, "Price for the whole stack", 21, SUBTLE);
-		text(521, 241, Long.toString(listPrice), 32, WHITE);
+		pager(227, 437, 262, listPage, slots.size(), 16, p -> listPage = p);
+
+		canvas.panel(502, 161, 265, 358, .008, DETAIL);
+		text(634, 190, "Price for the whole stack", 16, SUBTLE);
+		bold(634, 241, coins(listPrice), 242, 28, WHITE);
 		var keys = List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "00");
 		for (int i = 0; i < 12; i++) {
 			String key = keys.get(i);
-			button(390 + i % 3 * 88, 273 + i / 3 * 52, 80, 44, key, false, () -> {
+			button(510 + i % 3 * 84, 273 + i / 3 * 52, 80, 44, key, false, () -> {
 				if (key.equals("C")) { listPrice = 0; return; }
 				long n;
 				try { n = Long.parseLong(listPrice + key); }
@@ -886,22 +1047,25 @@ public final class WorldMenu {
 				if (n <= dev.easyeconomy.config.ConfigManager.get().maxBalance) listPrice = n;
 			});
 		}
-		canvas.panel(696, 161, 315, 358, .008, DETAIL);
+		canvas.panel(779, 161, 235, 358, .008, DETAIL);
 		if (listStack.isEmpty()) {
-			text(853, 317, "Select a stack", 24, SUBTLE);
+			text(896, 317, "Select a stack", 18, SUBTLE);
 			return;
 		}
-		canvas.icon(853, 244, .02, 96, iconCopy(listStack));
+		canvas.icon(896, 244, .02, 86, iconCopy(listStack));
 		String name = label(listStack);
-		text(853, 318, fit(name, 23), 25, WHITE);
-		text(853, 372, "Cancel any time in My Listings.", 18, SUBTLE);
+		bold(896, 318, name, 211, 20, WHITE);
+		int tax = dev.easyeconomy.config.ConfigManager.get().marketTaxPercent;
+		text(896, 372, tax > 0 ? "Market tax " + tax + "% when it sells" : "Cancel from My listings", 15, SUBTLE);
 		if (listPrice <= 0) return;
 		int slot = listSlot;
 		long ask = listPrice;
 		var stack = listStack;
-		button(719, 435, 270, 50, "List for " + ask, true, () ->
-			review("List " + name, "Whole stack for " + coins(ask), () -> {
+		button(793, 435, 207, 46, "List for " + coins(ask), true, () ->
+			review("List " + name, "Whole stack for " + coins(ask) + (dev.easyeconomy.pshop.PlayerShopService.payout(ask) < ask
+				? " · you get " + dev.easyeconomy.pshop.PlayerShopService.payout(ask) + " after tax" : ""), () -> {
 				var result = EasyEconomyMod.playerShop().listSlot(player, slot, stack, ask);
+				result(result == dev.easyeconomy.pshop.PlayerShopService.ListResult.OK, MenuSound.TRADE);
 				status(switch (result) {
 					case OK -> "Listed for " + coins(ask) + ".";
 					case NO_ITEM -> "That stack changed. Select it again.";
@@ -918,81 +1082,118 @@ public final class WorldMenu {
 			}));
 	}
 
+	private void marketRail() {
+		rail(0, "All listings", !marketMine && !listView, () -> { marketMine = false; listView = false; marketPage = 0; });
+		rail(1, "My listings", marketMine && !listView, () -> { marketMine = true; listView = false; marketPage = 0; });
+		rail(2, "List an item", listView, () -> {
+			if (listView) return;
+			listView = true;
+			listSlot = -1;
+			listStack = ItemStack.EMPTY;
+			listPage = 0;
+			listPrice = 0;
+		});
+	}
+
 	private void renderLeaderboard() {
 		var rows = EasyEconomyMod.economy().leaderboard(level.getServer());
 		var me = rows.stream().filter(row -> row.id().equals(player.getUUID())).findFirst().orElse(null);
-		left(23, 107, "Wallet balance leaderboard", 28, WHITE);
-		right(1014, 107, me == null ? "Your rank: unranked" : "Your rank: #" + me.rank(), 19, SUBTLE);
-		leaderboardPage = page(leaderboardPage, rows.size(), 6);
-		if (rows.isEmpty()) text(520, 286, "No ranked accounts yet", 22, SUBTLE);
-		for (int i = 0; i < 6 && leaderboardPage * 6 + i < rows.size(); i++) {
-			var row = rows.get(leaderboardPage * 6 + i);
-			int x = 23 + (i % 2) * 500, y = 139 + (i / 2) * 129;
+		title(19, "Top balances", me == null ? "Your rank: unranked" : "Your rank: #" + me.rank());
+		leaderboardPage = page(leaderboardPage, rows.size(), 7);
+		if (rows.isEmpty()) text(520, 286, "No ranked accounts yet", 19, SUBTLE);
+		for (int i = 0; i < 7 && leaderboardPage * 7 + i < rows.size(); i++) {
+			var row = rows.get(leaderboardPage * 7 + i);
+			int y = 154 + i * 50;
 			boolean yours = row.id().equals(player.getUUID());
-			canvas.panel(x, y, 491, 117, .007, yours ? SELECTED : TILE);
-			text(x + 54, y + 50, "#" + row.rank(), 26, WHITE);
-			left(x + 106, y + 35, WorldAssets.fit(yours ? row.name() + " (you)" : row.name(), 350, 22), 22, WHITE);
-			left(x + 106, y + 78, WorldAssets.fit(coins(row.balance()), 350, 24), 24, SUBTLE);
+			canvas.panel(19, y, 995, 43, .007, yours ? SELECTED : TILE);
+			text(46, y + 21, Integer.toString(row.rank()), 16, SUBTLE);
+			canvas.icon(94, y + 21, .02, 32, dev.easyeconomy.util.Heads.of(level.getServer(), row.id()));
+			boldLeft(120, y + 21, yours ? "You" : row.name(), 610, 17);
+			right(994, y + 21, WorldAssets.fit(coins(row.balance()), 246, 17), 17, WHITE);
 		}
-		pager(343, 530, 354, leaderboardPage, rows.size(), 6, p -> leaderboardPage = p);
+		pageTop(leaderboardPage, rows.size(), 7, p -> leaderboardPage = p);
 	}
 
 	private void renderChallenges() {
 		var service = EasyEconomyMod.challenges();
 		var catalog = service.config().challenges;
-		var tracks = ChallengeTrack.visible(catalog);
-		if (!tracks.contains(challengeTrack)) challengeTrack = ChallengeTrack.ALL;
-		var challenges = challengeTrack.filter(catalog);
-		var uuid = player.getUUID();
-		left(23, 107, "Challenges", 28, WHITE);
-		if (tracks.size() > 1) for (int i = 0; i < tracks.size(); i++) {
+		var standard = List.of(ChallengeTrack.OVERWORLD, ChallengeTrack.NETHER, ChallengeTrack.END);
+		// Keep custom-dimension challenges reachable rather than hiding them behind the three vanilla tracks.
+		boolean needsAll = catalog.stream().anyMatch(c -> standard.stream().noneMatch(t -> t.includes(c)));
+		var tracks = java.util.Arrays.stream(ChallengeTrack.values())
+				.filter(t -> t == ChallengeTrack.ALL ? needsAll : catalog.stream().anyMatch(t::includes)).toList();
+		if (tracks.isEmpty()) { title(227, "Challenges", "No challenges yet"); return; }
+		if (!tracks.contains(challengeTrack)) { challengeTrack = tracks.getFirst(); challengePage = 0; }
+		for (int i = 0; i < tracks.size(); i++) {
 			var choice = tracks.get(i);
 			String gate = service.dimensionHint(choice.dimension);
 			String label = choice.title + (gate.equals("Portal access locked") ? " · Locked" : gate.isEmpty() ? "" : " · Rules");
-			int x = 322 + i * 176;
-			boolean selectedTrack = choice == challengeTrack;
-			canvas.panel(x, 84, 138, 42, .014, selectedTrack ? PRIMARY : BUTTON);
-			text(x + 69, 105, label, 15, selectedTrack ? INK : WHITE);
-			hit(x, 84, 138, 42, () -> {
-				challengeTrack = choice;
-				challengePage = 0;
-			});
+			rail(i, label, choice == challengeTrack, () -> { challengeTrack = choice; challengePage = 0; });
 		}
-		challengePage = page(challengePage, challenges.size(), 6);
-		for (int i = 0; i < 6 && challengePage * 6 + i < challenges.size(); i++) {
-			ChallengeConfig.Challenge challenge = challenges.get(challengePage * 6 + i);
-			int x = 23 + (i % 2) * 500, y = 139 + (i / 2) * 129;
-			canvas.panel(x, y, 491, 117, .007, TILE);
-			canvas.icon(x + 49, y + 48, .021, 59, new ItemStack(service.iconOf(challenge)));
-			left(x + 92, y + 30, WorldAssets.fit(challenge.name, 300, 22), 22, WHITE);
-			left(x + 92, y + 60, WorldAssets.fit(challenge.description, 380, 16), 16, SUBTLE);
-			right(x + 470, y + 30, "+" + challenge.reward, 22, WHITE);
+		String gate = service.dimensionHint(challengeTrack.dimension);
+		title(227, challengeTrack.title, gate.isEmpty() ? "Finish a challenge to earn " + moneyName() : gate);
+		var challenges = challengeTrack.filter(catalog);
+		var uuid = player.getUUID();
+		challengePage = page(challengePage, challenges.size(), 4);
+		for (int i = 0; i < 4 && challengePage * 4 + i < challenges.size(); i++) {
+			var challenge = challenges.get(challengePage * 4 + i);
+			int y = 154 + i * 77;
+			itemRow(y, new ItemStack(service.iconOf(challenge)), challenge.name, challenge.description, 476);
 			long cooldown = service.cooldownLeft(uuid, challenge.id);
-			String status = service.pendingOf(uuid, challenge.id) > 0 ? "Reward pending" :
-					cooldown > 0 ? "Cooldown · " + ((cooldown + 59) / 60) + " min" :
-					service.isDone(uuid, challenge.id) ? "Completed" :
-					"advancement".equals(challenge.type) ? "Not yet complete" :
-					Math.max(0, service.progressOf(uuid, challenge.id)) + " / " + service.goal(challenge);
-			String gate = service.dimensionHint(challenge);
-			if (!gate.isEmpty() && !service.isDone(uuid, challenge.id) && service.pendingOf(uuid, challenge.id) == 0) status = gate;
+			boolean done = service.isDone(uuid, challenge.id);
+			boldRight(994, y + 23, "+" + coins(challenge.reward), 198, 17, done ? SUBTLE : WHITE);
 			long goal = Math.max(1, service.goal(challenge));
-			long progress = cooldown > 0 || service.isDone(uuid, challenge.id)
-					? goal : Math.max(0, Math.min(goal, service.progressOf(uuid, challenge.id)));
-			canvas.panel(x + 21, y + 91, 245, 8, .014, BAR);
-			if (progress > 0) canvas.panel(x + 21, y + 91, (int) (245L * progress / goal), 8, .016, PRIMARY);
-			right(x + 470, y + 95, status, 15, SUBTLE);
+			long progress = Math.max(0, Math.min(goal, service.progressOf(uuid, challenge.id)));
+			String status = service.pendingOf(uuid, challenge.id) > 0 ? "Reward pending" :
+					cooldown > 0 ? "Cooldown · " + ((cooldown + 59) / 60) + " min" : done ? "Done" :
+					"advancement".equals(challenge.type) ? "" : progress + " / " + goal;
+			if (!status.isEmpty() && status.contains(" / ") && WorldAssets.width(status, 13) <= 58) {
+				canvas.panel(800, y + 44, 130, 6, .014, BAR);
+				if (progress > 0) canvas.panel(800, y + 44, (int) Math.max(1, 130.0 * progress / goal), 6, .016, PRIMARY);
+			}
+			if (!status.isEmpty()) right(994, y + 47, WorldAssets.fit(status, 194, 13), 13, SUBTLE);
 		}
-		pager(343, 530, 354, challengePage, challenges.size(), 6, p -> challengePage = p);
+		pageTop(challengePage, challenges.size(), 4, p -> challengePage = p);
 	}
 
-	private void text(int x, int y, String text, int size, int color) { canvas.text(x, y, .027, text, size, color); }
+	private void nav(int x, int width, String name, Tab next) { button(x, 21, width, 32, name, tab == next, () -> choose(next)); }
+	private void rail(int row, String name, boolean active, Runnable run) { button(19, 85 + row * 47, 181, 38, name, active, run); }
+	private void title(int x, String heading, String desc) {
+		boldLeft(x, 100, heading, 560, 28);
+		left(x, 132, WorldAssets.fit(desc, 670, 14), 14, SUBTLE);
+	}
+	private void itemRow(int y, ItemStack icon, String name, String detail, int width) {
+		canvas.panel(227, y, 787, 67, .009, TILE);
+		canvas.icon(265, y + 33, .020, 41, iconCopy(icon));
+		boldLeft(297, y + 23, name, width, 17);
+		left(297, y + 47, WorldAssets.fit(detail, width, 14), 14, SUBTLE);
+	}
+	private void pageTop(int p, int count, int capacity, java.util.function.IntConsumer action) {
+		int max = page(Integer.MAX_VALUE, count, capacity);
+		if (max == 0) return;
+		if (p > 0) button(781, 83, 70, 34, "Prev", false, () -> action.accept(p - 1));
+		text(890, 100, (p + 1) + " / " + (max + 1), 14, SUBTLE);
+		if (p < max) button(944, 83, 70, 34, "Next", false, () -> action.accept(p + 1));
+	}
+	private void bold(int x, int y, String t, int max, int size, int color) {
+		canvas.text(x, y, .027, WorldAssets.fit(t, max, size, true), size, color, true);
+	}
+	private void boldLeft(int x, int y, String t, int max, int size) {
+		t = WorldAssets.fit(t, max, size, true);
+		bold(x + WorldAssets.width(t, size, true) / 2, y, t, max, size, WHITE);
+	}
+	private void boldRight(int x, int y, String t, int max, int size, int color) {
+		t = WorldAssets.fit(t, max, size, true);
+		bold(x - WorldAssets.width(t, size, true) / 2, y, t, max, size, color);
+	}
+	private void text(int x, int y, String text, int size, int color) { canvas.text(x, y, .027, text, size, color, false); }
 	private void left(int x, int y, String text, int size, int color) { text(x + WorldAssets.width(text, size) / 2, y, text, size, color); }
 	private void right(int x, int y, String text, int size, int color) { text(x - WorldAssets.width(text, size) / 2, y, text, size, color); }
 
 	private void button(int x, int y, int w, int h, String label, boolean primary, Runnable action) {
 		canvas.panel(x, y, w, h, .014, primary ? PRIMARY : BUTTON);
-		int size = Math.min(19, h / 2);
-		text(x + w / 2, y + h / 2, WorldAssets.fit(label, w - 14, size), size, primary ? INK : WHITE);
+		int size = h <= 38 ? (w == 36 ? 19 : 15) : Math.min(19, h / 2);
+		text(x + w / 2, y + h / 2, WorldAssets.fit(label, w - (h == 32 && w == 92 ? 6 : 14), size), size, primary ? INK : WHITE);
 		hit(x, y, w, h, action);
 	}
 

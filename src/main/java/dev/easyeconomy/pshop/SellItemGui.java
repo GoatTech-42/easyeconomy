@@ -129,10 +129,13 @@ public final class SellItemGui extends MenuGui {
 	}
 
 	private void paintPrice() {
+		var lore = new ArrayList<String>(List.of("Set it with the arrow buttons.",
+				"/playershop sell <price> sets an exact price."));
+		if (dev.easyeconomy.config.ConfigManager.get().marketTaxPercent > 0) {
+			lore.add("Market tax: you get " + economy.format(PlayerShopService.payout(price)) + " when it sells.");
+		}
 		set(PRICE_DISPLAY, display(Items.GOLD_NUGGET, "balance",
-				"Price: " + economy.format(price),
-				List.of("Set it with the arrow buttons.",
-						"/playershop sell <price> sets an exact price.")));
+				"Price: " + economy.format(price), lore));
 	}
 
 	private void paintConfirm() {

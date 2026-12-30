@@ -48,12 +48,12 @@ final class WorldSales {
 		}
 	}
 
-	static String sell(ServerPlayer player, ShopConfig snapshot, List<Line> lines, long quoted) {
+	static dev.easyeconomy.shop.ShopService.BatchSale sell(ServerPlayer player, ShopConfig snapshot, List<Line> lines, long quoted) {
 		var shop = EasyEconomyMod.shop();
-		if (snapshot != shop.config()) return "The shop changed. Review the new prices.";
-		if (quoted <= 0 || quoted != total(lines)) return "The sale total changed. Review your selection.";
+		if (snapshot != shop.config()) return new dev.easyeconomy.shop.ShopService.BatchSale(false, "The shop changed. Review the new prices.");
+		if (quoted <= 0 || quoted != total(lines)) return new dev.easyeconomy.shop.ShopService.BatchSale(false, "The sale total changed. Review your selection.");
 		var now = scan(player, snapshot);
-		if (lines.stream().anyMatch(l -> !matches(l, now.get(l.slot())))) return "Your inventory changed. Review your selection.";
+		if (lines.stream().anyMatch(l -> !matches(l, now.get(l.slot())))) return new dev.easyeconomy.shop.ShopService.BatchSale(false, "Your inventory changed. Review your selection.");
 		return shop.sellSelected(player, lines.stream().collect(java.util.stream.Collectors.toMap(Line::slot, Line::stack)), quoted);
 	}
 }

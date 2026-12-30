@@ -34,8 +34,11 @@ public final class ClientSupport {
 		}
 	}
 
-	/** The floating menu is only built and tested for the server's own version. */
-	public static boolean nativeVersion(UUID player) {
-		return protocol(player) == serverProtocol();
+	/** 1.21.2, the first version whose items can carry the item_model the menu panels use. */
+	private static final int WORLD_MIN_PROTOCOL = 768;
+
+	/** Whether this client can draw the floating menu; older ones get the chest menus. */
+	public static boolean drawsWorldMenu(UUID player) {
+		return protocol(player) >= WORLD_MIN_PROTOCOL;
 	}
 }

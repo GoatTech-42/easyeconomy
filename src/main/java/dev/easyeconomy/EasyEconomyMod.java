@@ -27,6 +27,7 @@ public final class EasyEconomyMod implements ModInitializer {
 	private static ChallengeService challenges;
 	private static final PackServer packServer = new PackServer();
 	private static PackBuilder.Built pack;
+	private static net.minecraft.server.MinecraftServer running;
 
 	@Override
 	public void onInitialize() {
@@ -45,12 +46,16 @@ public final class EasyEconomyMod implements ModInitializer {
 			dev.easyeconomy.forms.BedrockForms.setMainThread(server);
 			playerShop.setServer(server);
 			challenges.onServerStarted(server);
+			running = server;
 			rebuildPack();
 		});
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
 			if (Bedrock.isBedrock(handler.player.getUUID())) {
 				LOGGER.info("bedrock player joined via geyser: {}", handler.player.getGameProfile().name());
 			}
+			dev.easyeconomy.pack.AutoPack.offer(server, handler.player,
+					((dev.easyeconomy.gui.world.WorldPack.ConnectionView) handler).easyeconomy$connection());
+			dev.easyeconomy.gui.world.WorldPack.tell(handler.player);
 		});
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
 			dev.easyeconomy.admin.AdminConfigGui.handleDisconnect(handler.player);
@@ -66,6 +71,8 @@ public final class EasyEconomyMod implements ModInitializer {
 						&& dev.easyeconomy.admin.ShopAdminGui.handleChat(
 								sender, message.decoratedContent().getString()));
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+			running = null;
+			dev.easyeconomy.pack.AutoPack.update(null, null);
 			packServer.stop();
 			shop.saveLimits();
 			challenges.saveProgress();
@@ -135,6 +142,7 @@ public final class EasyEconomyMod implements ModInitializer {
 			LOGGER.error("failed to build resource pack", e);
 			pack = null;
 		}
+		dev.easyeconomy.pack.AutoPack.update(running, pack);
 		try {
 			if (config.bedrockPack.enabled) {
 				dev.easyeconomy.pack.BedrockPackBuilder.Built bedrock = dev.easyeconomy.pack.BedrockPackBuilder

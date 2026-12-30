@@ -10,6 +10,8 @@ public final class EeConfig {
 	public String currencyBaseItem = "minecraft:paper";
 	public java.util.List<Long> denominations = java.util.List.of(1L, 5L, 10L, 50L, 100L);
 	public int maxListingsPerPlayer = 10;
+	// percent of a player-market sale that is taken from the seller and destroyed
+	public int marketTaxPercent = 0;
 	// skin chest menus with the pack's dark gui theme (custom backgrounds
 	// drawn through the title font, pack icons on menu buttons). only turn
 	// this on when the resource pack is enforced on the server; without the
@@ -34,6 +36,10 @@ public final class EeConfig {
 	public boolean bedrockForms = true;
 	public boolean worldMenus = true;
 	public PackServer packServer = new PackServer();
+	// offer the java pack to players on join, served from the minecraft port
+	public boolean autoPack = true;
+	// manual override: where players download the pack from. empty = automatic
+	public String packUrl = "";
 
 	// Deep copy for candidate edits: the admin gui mutates a copy, validates
 	// the whole thing, and only then replaces the live values, so a bad
@@ -49,10 +55,13 @@ public final class EeConfig {
 		c.currencyBaseItem = currencyBaseItem;
 		c.denominations = denominations == null ? null : java.util.List.copyOf(denominations);
 		c.maxListingsPerPlayer = maxListingsPerPlayer;
+		c.marketTaxPercent = marketTaxPercent;
 		c.guiTheme = guiTheme;
 		c.guiTitleBadge = guiTitleBadge;
 		c.bedrockForms = bedrockForms;
 		c.worldMenus = worldMenus;
+		c.autoPack = autoPack;
+		c.packUrl = packUrl;
 		c.bedrockPack = new BedrockPack();
 		if (bedrockPack != null) {
 			c.bedrockPack.enabled = bedrockPack.enabled;

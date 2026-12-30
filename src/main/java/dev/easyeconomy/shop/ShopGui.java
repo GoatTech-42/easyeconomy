@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 // /shop: category menu, then one page per category. Left click buys 1,
-// shift-click buys 16. Clicking an entry while carrying a matching stack
+// shift-click buys a stack. Clicking an entry while carrying a matching stack
 // on the cursor sells that stack. Buy limits and sell prices show in the
 // lore.
 public final class ShopGui extends MenuGui {
@@ -164,12 +164,14 @@ public final class ShopGui extends MenuGui {
 			if (remaining >= 0) {
 				lore.add("Limit left: " + remaining + ".");
 			}
-			lore.add("Click to buy 1, shift-click for 16.");
+			lore.add("Click to buy 1, shift-click for a stack.");
 		} else {
 			lore.add("Not for sale.");
 		}
 		if (entry.sellPrice > 0) {
 			lore.add("Sells to server for " + economy.format(entry.sellPrice) + ".");
+			int sellLeft = shop.sellRemaining(player.getUUID(), entry.item);
+			if (sellLeft >= 0) lore.add("You can sell " + sellLeft + " more today.");
 			lore.add("Click with the stack on your cursor to sell.");
 			lore.add("Shift-click sells every matching stack.");
 		}
@@ -218,6 +220,7 @@ public final class ShopGui extends MenuGui {
 		java.util.List<Integer> takenSlots = new java.util.ArrayList<>();
 		java.util.List<net.minecraft.world.item.ItemStack> takenStacks = new java.util.ArrayList<>();
 		int total = taken.getCount();
+		int sellLeft = shop.sellRemaining(player.getUUID(), entry.item);
 		if (sellAll) {
 			// main inventory only - the hotbar plus the 27 storage slots. armor
 			// and offhand sit inside getContainerSize() too and must never be
@@ -230,7 +233,7 @@ public final class ShopGui extends MenuGui {
 				// the sweep leaves it alone
 				if (!s.isEmpty() && isEntryItem(entry, s)
 						&& !dev.easyeconomy.currency.CurrencyItems.isCurrency(s)
-						&& plainSaleStack(s)) {
+						&& plainSaleStack(s) && (sellLeft < 0 || total + s.getCount() <= sellLeft)) {
 					takenSlots.add(i);
 					takenStacks.add(s.copy());
 					total += s.getCount();
@@ -272,6 +275,7 @@ public final class ShopGui extends MenuGui {
 				// reopen so the title balance refreshes
 				reopenSelf();
 			}
+			case LIMIT_REACHED -> player.sendSystemMessage(Component.literal("you can sell " + outcome.count() + " more of that today"));
 			case FAILED -> player.sendSystemMessage(Component.literal("could not save your balance; item returned"));
 			case OVER_MAX -> player.sendSystemMessage(Component.literal("that would put you over the max balance"));
 			case IS_CURRENCY -> player.sendSystemMessage(Component.literal("that's currency - use /deposit"));
@@ -375,8 +379,18 @@ public final class ShopGui extends MenuGui {
 			sellCarried(entry, carried, input == net.minecraft.world.inventory.ContainerInput.QUICK_MOVE);
 			return;
 		}
-		int count = input == net.minecraft.world.inventory.ContainerInput.QUICK_MOVE ? 16 : 1;
+		int count = input == net.minecraft.world.inventory.ContainerInput.QUICK_MOVE ? stackCount(entry) : 1;
 		buy(entry, count);
+	}
+
+	// Shift-click buys a full stack, or as much of one as the balance and the
+	// buy limit allow. Never below 1, so buy() still explains a refusal.
+	private int stackCount(ShopConfig.Entry entry) {
+		long count = shop.itemOf(entry).getDefaultMaxStackSize();
+		if (entry.buyPrice > 0) count = Math.min(count, economy.core().balance(player.getUUID()) / entry.buyPrice);
+		int limit = shop.limitRemaining(player.getUUID(), entry);
+		if (limit >= 0) count = Math.min(count, limit);
+		return (int) Math.max(1, count);
 	}
 
 	// Buys count of the entry and tells the player how it went. Returns true

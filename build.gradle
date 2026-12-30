@@ -33,7 +33,7 @@ base { archivesName = "easyeconomy" }
 // The economy core is plain java with no minecraft imports, so it is tested
 // by a plain java main, not a framework test.
 def compileCoreTests = tasks.register('compileCoreTests', JavaCompile) {
-	source = files('tools/core-tests/TestEconomyCore.java', 'tools/core-tests/TestBalanceBoard.java', 'tools/core-tests/TestChallengeTracks.java', 'tools/core-tests/TestPShopTx.java', 'tools/core-tests/TestBedrockPack.java', 'tools/core-tests/TestGuiIconCoverage.java', 'tools/core-tests/TestConfigRules.java', 'tools/core-tests/TestShopRules.java', 'tools/core-tests/PerfCore.java', 'tools/core-tests/TestBedrockForms.java', 'tools/core-tests/dev/easyeconomy/forms/CumulusRenderProbe.java')
+	source = files('tools/core-tests/dev/easyeconomy/pack/TestPackHttp.java', 'tools/core-tests/TestEconomyCore.java', 'tools/core-tests/TestBalanceBoard.java', 'tools/core-tests/TestChallengeTracks.java', 'tools/core-tests/TestPShopTx.java', 'tools/core-tests/TestBedrockPack.java', 'tools/core-tests/TestGuiIconCoverage.java', 'tools/core-tests/TestConfigRules.java', 'tools/core-tests/TestShopRules.java', 'tools/core-tests/PerfCore.java', 'tools/core-tests/TestBedrockForms.java', 'tools/core-tests/dev/easyeconomy/forms/CumulusRenderProbe.java')
 	classpath = sourceSets.main.output + configurations.compileClasspath
 	destinationDirectory = layout.buildDirectory.dir('classes/coreTests')
 	dependsOn tasks.named('classes')
@@ -54,6 +54,14 @@ def testPShopTx = tasks.register('testPShopTx', JavaExec) {
 	classpath = files(compileCoreTests.flatMap { it.destinationDirectory }) + sourceSets.main.output
 	mainClass = 'TestPShopTx'
 }
+def testPackHttp = tasks.register('testPackHttp', JavaExec) {
+	group = 'verification'
+	description = 'Runs the game-port pack download limits.'
+	dependsOn compileCoreTests
+	classpath = files(compileCoreTests.flatMap { it.destinationDirectory }) + sourceSets.main.output + configurations.compileClasspath
+	mainClass = 'dev.easyeconomy.pack.TestPackHttp'
+}
+tasks.named('check') { dependsOn testPackHttp }
 def testBedrockPack = tasks.register('testBedrockPack', JavaExec) {
 	group = 'verification'
 	description = 'Runs the bedrock pack and geyser mapping assertions.'

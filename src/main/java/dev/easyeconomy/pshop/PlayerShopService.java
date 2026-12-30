@@ -120,6 +120,7 @@ public final class PlayerShopService implements TxStore {
 		}
 		TxOps.Outcome outcome = TxOps.buy(this, listing.id, listing.seller, buyer.getUUID(),
 				listing.price, toJson(listing).toString());
+		if (outcome == TxOps.Outcome.OK) takeTax(listing);
 		return switch (outcome) {
 			case OK -> BuyResult.OK;
 			case INSUFFICIENT -> BuyResult.INSUFFICIENT_FUNDS;
@@ -127,6 +128,24 @@ public final class PlayerShopService implements TxStore {
 			case NO_ROOM -> BuyResult.NO_ROOM;
 			default -> BuyResult.FAILED;
 		};
+	}
+
+	/** What the seller keeps from a sale at this price, after the market tax. */
+	public static long payout(long price) {
+		int percent = ConfigManager.get().marketTaxPercent;
+		return price - (price / 100 * percent + price % 100 * percent / 100);
+	}
+
+	// Taken after the sale is durable, so the trade journal keeps its plain
+	// buyer-to-seller shape. A crash in between leaves the sale untaxed.
+	private void takeTax(Listing listing) {
+		long tax = listing.price - payout(listing.price);
+		if (tax <= 0) return;
+		var economy = dev.easyeconomy.EasyEconomyMod.economy();
+		if (economy.core().withdraw(listing.seller, tax, "pshop-tax:" + listing.id) == dev.easyeconomy.economy.EconomyCore.Result.OK) {
+			economy.changed();
+			economy.save();
+		}
 	}
 
 	public synchronized boolean cancel(ServerPlayer player, UUID listingId) {

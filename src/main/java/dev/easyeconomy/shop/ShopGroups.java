@@ -42,6 +42,7 @@ public final class ShopGroups {
 						m.buyPrice = e.buyPrice;
 						m.sellPrice = e.sellPrice;
 						m.buyLimit = copyLimit(e.buyLimit);
+						m.sellLimit = copyLimit(e.sellLimit);
 						m.fromGroup = e.group;
 						out.add(m);
 					}
@@ -99,6 +100,7 @@ public final class ShopGroups {
 					ge.buyPrice = e.buyPrice;
 					ge.sellPrice = e.sellPrice;
 					ge.buyLimit = copyLimit(e.buyLimit);
+					ge.sellLimit = copyLimit(e.sellLimit);
 					out.add(ge);
 				} else {
 					out.add(e);

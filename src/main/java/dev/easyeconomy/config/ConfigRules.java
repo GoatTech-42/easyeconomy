@@ -72,6 +72,9 @@ public final class ConfigRules {
 		if (c.bedrockPack == null) {
 			return "bedrockPack section missing";
 		}
+		if (c.packUrl == null || !c.packUrl.isEmpty() && (!c.packUrl.matches("https?://\\S+") || c.packUrl.length() > 2000)) {
+			return "packUrl must be empty or an http(s) link without spaces";
+		}
 		if (c.packServer == null) {
 			return "packServer section missing";
 		}

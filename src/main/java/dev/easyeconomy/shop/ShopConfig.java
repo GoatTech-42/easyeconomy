@@ -21,6 +21,8 @@ public final class ShopConfig {
 		public long buyPrice = 0;
 		public long sellPrice = 0;
 		public BuyLimit buyLimit;
+		// same shape as buyLimit: how many the server buys from one player per window
+		public BuyLimit sellLimit;
 		// set instead of item: one entry for every item in that group
 		public String group;
 		// runtime only, never written: the group this entry was expanded from
@@ -68,6 +70,11 @@ public final class ShopConfig {
 						ee.sellPrice = e.sellPrice;
 						ee.group = e.group;
 						ee.fromGroup = e.fromGroup;
+						if (e.sellLimit != null) {
+							ee.sellLimit = new BuyLimit();
+							ee.sellLimit.count = e.sellLimit.count;
+							ee.sellLimit.seconds = e.sellLimit.seconds;
+						}
 						if (e.buyLimit != null) {
 							ee.buyLimit = new BuyLimit();
 							ee.buyLimit.count = e.buyLimit.count;

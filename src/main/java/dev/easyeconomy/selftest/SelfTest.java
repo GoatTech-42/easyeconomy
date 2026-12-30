@@ -189,7 +189,7 @@ public final class SelfTest {
 			click(a, a.containerMenu.slots.size() - 36 - 1, ContainerInput.PICKUP);
 			click(a, 1, ContainerInput.PICKUP); // blocks category
 			click(a, 0, ContainerInput.QUICK_MOVE); // stone x16 @32
-			check("shift buy 16 stone", bal(a) == 4978 && countItem(a, Items.STONE) == 16);
+			check("shift buy a stack of stone", bal(a) == 4882 && countItem(a, Items.STONE) == 64);
 			a.closeContainer();
 		});
 		stages.put(62, () -> {
@@ -757,6 +757,12 @@ public final class SelfTest {
 							plainTitle.getString().codePoints().noneMatch(cp -> cp >= 0xE010 && cp <= 0xE021));
 					a.closeContainer();
 
+					// the themed chest skin is only drawn for a player whose client loaded our pack
+					dev.easyeconomy.gui.world.WorldPack.response(server, a.connection,
+							((dev.easyeconomy.gui.world.WorldPack.ConnectionView) a.connection).easyeconomy$connection(),
+							new net.minecraft.network.protocol.common.ServerboundResourcePackPacket(
+									dev.easyeconomy.pack.AutoPack.current().id(),
+									net.minecraft.network.protocol.common.ServerboundResourcePackPacket.Action.SUCCESSFULLY_LOADED));
 					eeCfg.guiTheme = true;
 					ShopGui.openRoot(a, shop, eco);
 					var themedTitle = lastOpen.get().getTitle();
@@ -1037,7 +1043,7 @@ public final class SelfTest {
 			click(a, 49, ContainerInput.PICKUP); // toggle to my listings
 			click(a, 0, ContainerInput.PICKUP); // cancel it
 			check("cancel returns listing", EasyEconomyMod.playerShop().all().isEmpty());
-			check("cancel returns item", countItem(a, Items.STONE) == 8 + 16);
+			check("cancel returns item", countItem(a, Items.STONE) == 8 + 64);
 		});
 		stages.put(105, () -> {
 			// stale player-shop views. a view keeps a snapshot of the

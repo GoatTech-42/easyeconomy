@@ -40,6 +40,9 @@ public final class ConfigDocument {
 		  // most listings one player can have open in the player shop
 		  "maxListingsPerPlayer": 10,
 
+		  // percent of each player-market sale taken from the seller and destroyed
+		  "marketTaxPercent": 0,
+
 		  // skin chest menus with the pack's dark gui theme (custom drawn
 		  // backgrounds, pack icons on menu buttons). enable only when the
 		  // resource pack is enforced in server.properties, or the skin
@@ -55,6 +58,16 @@ public final class ConfigDocument {
 
 		  // use the floating menu when Java has loaded the matching server pack.
 		  "worldMenus": true,
+
+		  // send java players the resource pack when they join, with nothing to set
+		  // up: it downloads from the minecraft port, and anyone it fails for gets
+		  // the chest menus. a pack in server.properties is left alone.
+		  "autoPack": true,
+
+		  // only if the automatic download can't reach your server (for example
+		  // behind a velocity or bungeecord proxy): host
+		  // easyeconomy/easyeconomy-pack.zip yourself and put its url here.
+		  "packUrl": "",
 
 		  // built-in resource pack web server. off by default.
 		  // it serves one static pack file at one fixed path
@@ -115,6 +128,9 @@ public final class ConfigDocument {
 		out.append("  // most listings one player can have open in the player shop\n");
 		out.append("  \"maxListingsPerPlayer\": ").append(c.maxListingsPerPlayer).append(",\n");
 		out.append('\n');
+		out.append("  // percent of each player-market sale taken from the seller and destroyed\n");
+		out.append("  \"marketTaxPercent\": ").append(c.marketTaxPercent).append(",\n");
+		out.append('\n');
 		out.append("  // skin chest menus with the pack's dark gui theme (custom drawn\n");
 		out.append("  // backgrounds, pack icons on menu buttons). enable only when the\n");
 		out.append("  // resource pack is enforced in server.properties, or the skin\n");
@@ -141,6 +157,16 @@ public final class ConfigDocument {
 			out.append("    \"installIntoGeyser\": ").append(c.bedrockPack.installIntoGeyser).append('\n');
 			out.append("  },\n");
 		}
+		out.append('\n');
+		out.append("  // send java players the resource pack when they join, with nothing to set\n");
+		out.append("  // up: it downloads from the minecraft port, and anyone it fails for gets\n");
+		out.append("  // the chest menus. a pack in server.properties is left alone.\n");
+		out.append("  \"autoPack\": ").append(c.autoPack).append(",\n");
+		out.append('\n');
+		out.append("  // only if the automatic download can't reach your server (for example\n");
+		out.append("  // behind a velocity or bungeecord proxy): host\n");
+		out.append("  // easyeconomy/easyeconomy-pack.zip yourself and put its url here.\n");
+		out.append("  \"packUrl\": ").append(quote(c.packUrl)).append(",\n");
 		out.append('\n');
 		out.append("  // built-in resource pack web server. off by default.\n");
 		out.append("  // it serves one static pack file at one fixed path\n");

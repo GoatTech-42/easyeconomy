@@ -20,8 +20,11 @@ public abstract class WorldMenuPackMixin implements WorldPack.ConnectionView {
 	@Override
 	public Connection easyeconomy$connection() { return connection; }
 
-	@Inject(method = "handleResourcePackResponse", at = @At("HEAD"))
+	@Inject(method = "handleResourcePackResponse", at = @At("HEAD"), cancellable = true)
 	private void easyeconomy$packResponse(ServerboundResourcePackPacket packet, CallbackInfo ci) {
-		WorldPack.response(server, connection, packet);
+		WorldPack.response(server, this, connection, packet);
+		// refusing our optional pack must never count against a required server.properties pack
+		var built = dev.easyeconomy.pack.AutoPack.current();
+		if (built != null && built.id().equals(packet.id())) ci.cancel();
 	}
 }

@@ -459,6 +459,7 @@ public final class EasyEconomyCommands {
 			}
 		}
 		switch (outcome.result()) {
+			case LIMIT_REACHED -> source.sendFailure(Component.literal("you can sell " + outcome.count() + " more of that today"));
 			case OK -> {
 				long soldCount = outcome.count();
 				long soldValue = outcome.value();
