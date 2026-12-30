@@ -6,6 +6,14 @@
 		"WorldMenuClickMixin",
 		"WorldMenuPackMixin",
 		"PackPortMixin",
+		"ChallengeBlockItemMixin",
+		"ChallengeBlockLootMixin",
+		"ChallengeFallingBlockMixin",
+		"ChallengeFishingMixin",
+		"ChallengeMineMixin",
+		"ChallengeMobLootMixin",
+		"ChallengePickupMixin",
+		"ChallengePistonMixin",
 		"PackAddressMixin"
 	],
 	"server": [

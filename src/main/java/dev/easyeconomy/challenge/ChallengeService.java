@@ -27,14 +27,14 @@ import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 
-// Challenges pay coins for things players do. Progress comes from vanilla
-// stats and advancement state, polled once a second: deltas accumulate into
-// per-player progress, so relogging or re-picking an item can't retrigger
-// anything, and a stat a player already had never counts toward a challenge.
+// Kill, craft, playtime and advancements use vanilla stats/state; mine and obtain
+// require an eligible game event rather than a general-purpose statistic.
 public final class ChallengeService {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 	private static final int POLL_TICKS = 20;
@@ -45,6 +45,8 @@ public final class ChallengeService {
 	private ChallengeConfig config = new ChallengeConfig();
 	private MinecraftServer server;
 	private int ticks;
+	private final Map<Item, List<ChallengeConfig.Challenge>> obtain = new HashMap<>();
+	private final Map<Block, List<ChallengeConfig.Challenge>> mine = new HashMap<>();
 
 	// player uuid -> progress state
 	private final Map<String, PlayerState> states = new HashMap<>();
@@ -150,6 +152,7 @@ public final class ChallengeService {
 		if (state.cooldownUntil.getOrDefault(c.id, 0L) > now) {
 			return;
 		}
+		if ("obtain".equals(c.type) || "mine".equals(c.type)) return;
 		if ("advancement".equals(c.type)) {
 			Identifier advId = Identifier.tryParse(c.target);
 			if (advId == null) {
@@ -183,6 +186,33 @@ public final class ChallengeService {
 		if (delta <= 0) {
 			return;
 		}
+		advance(player, state, c, delta, now);
+	}
+
+	public boolean tracksObtaining(Item item) {
+		return obtain.containsKey(item);
+	}
+
+	public void collectedWorldLoot(ServerPlayer player, Item item, int count) {
+		record(player, obtain.get(item), count);
+	}
+
+	public void harvestedBlock(ServerPlayer player, Block block) {
+		record(player, mine.get(block), 1);
+	}
+
+	private void record(ServerPlayer player, List<ChallengeConfig.Challenge> active, int count) {
+		if (active == null || count <= 0 || player.isCreative() || player.isSpectator()) return;
+		PlayerState state = states.computeIfAbsent(player.getUUID().toString(), k -> new PlayerState());
+		long now = System.currentTimeMillis();
+		for (var c : active) {
+			if ((!c.repeatable && state.completedAt.containsKey(c.id)) ||
+					state.cooldownUntil.getOrDefault(c.id, 0L) > now) continue;
+			advance(player, state, c, count, now);
+		}
+	}
+
+	private void advance(ServerPlayer player, PlayerState state, ChallengeConfig.Challenge c, long delta, long now) {
 		long goal = goalOf(c);
 		long progress = state.progress.getOrDefault(c.id, 0);
 		long next = Math.min(goal, progress + delta);
@@ -203,34 +233,15 @@ public final class ChallengeService {
 	}
 
 	// Current stat value for a challenge, or -1 when its target is invalid.
-	// obtain counts both pickups and crafts.
 	private long currentValue(ServerPlayer player, ChallengeConfig.Challenge c) {
 		Identifier id = Identifier.tryParse(c.target);
 		switch (c.type) {
-			case "obtain" -> {
-				if (id == null) {
-					return -1;
-				}
-				Item item = BuiltInRegistries.ITEM.getValue(id);
-				if (item == null || item == Items.AIR) {
-					return -1;
-				}
-				return (long) player.getStats().getValue(Stats.ITEM_PICKED_UP.get(item))
-						+ player.getStats().getValue(Stats.ITEM_CRAFTED.get(item));
-			}
 			case "kill" -> {
 				if (id == null) {
 					return -1;
 				}
 				EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getValue(id);
 				return type == null ? -1 : player.getStats().getValue(Stats.ENTITY_KILLED.get(type));
-			}
-			case "mine" -> {
-				if (id == null) {
-					return -1;
-				}
-				Block block = BuiltInRegistries.BLOCK.getValue(id);
-				return block == null || block == Blocks.AIR ? -1 : player.getStats().getValue(Stats.BLOCK_MINED.get(block));
 			}
 			case "craft" -> {
 				if (id == null) {
@@ -327,6 +338,20 @@ public final class ChallengeService {
 			EasyEconomyMod.LOGGER.error("failed to load challenges.json, none active", e);
 			config = new ChallengeConfig();
 		}
+		obtain.clear();
+		mine.clear();
+		for (var c : config.challenges) {
+			if (c == null || c.id == null || c.id.isBlank() || c.reward <= 0 || c.target == null) continue;
+			Identifier id = Identifier.tryParse(c.target);
+			if (id == null) continue;
+			if ("obtain".equals(c.type)) {
+				Item item = BuiltInRegistries.ITEM.getValue(id);
+				if (item != null && item != Items.AIR) obtain.computeIfAbsent(item, k -> new ArrayList<>()).add(c);
+			} else if ("mine".equals(c.type)) {
+				Block block = BuiltInRegistries.BLOCK.getValue(id);
+				if (block != null && block != Blocks.AIR) mine.computeIfAbsent(block, k -> new ArrayList<>()).add(c);
+			}
+		}
 	}
 
 	public synchronized void saveProgress() {
@@ -364,6 +389,15 @@ public final class ChallengeService {
 				state.completedAt = readLongMap(o, "completedAt");
 				state.cooldownUntil = readLongMap(o, "cooldownUntil");
 				state.pendingRewards = readLongMap(o, "pendingRewards");
+				// Legacy mine/obtain progress cannot prove eligibility. Keep completions,
+				// cooldowns and earned rewards, but reset unfinished raw-stat progress.
+				for (var c : config.challenges) {
+					if (c != null && ("obtain".equals(c.type) || "mine".equals(c.type))
+							&& state.lastStats.remove(c.id) != null) {
+						if (c.repeatable || !state.completedAt.containsKey(c.id)) state.progress.remove(c.id);
+						dirty = true;
+					}
+				}
 				states.put(e.getKey(), state);
 			}
 		} catch (Exception e) {
@@ -396,9 +430,9 @@ public final class ChallengeService {
 		  // easyeconomy challenges. /challenges shows them in game.
 		  // types:
 		  //   advancement - finish an advancement. target: its id.
-		  //   obtain      - pick up or craft <count> of an item.
+		  //   obtain      - pick up <count> of an item from eligible world loot.
 		  //   kill        - kill <count> of a mob.
-		  //   mine        - break <count> of a block.
+		  //   mine        - harvest <count> natural blocks or mature crops.
 		  //   craft       - craft <count> of an item.
 		  //   playtime    - play for <count> minutes. target ignored.
 		  // progress only counts things done after a player is first seen,
