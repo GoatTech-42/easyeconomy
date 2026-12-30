@@ -48,16 +48,16 @@ public final class PlayerSaves {
 	}
 
 	public static boolean saveAllVerified(MinecraftServer server, ServerPlayer player) {
-		return saveAndVerify(server, player, false);
+		// Reuse only the surrounding synchronous trade's flush. A direct
+		// caller must obtain its own, or no player file may be written.
+		if (SourceCheckpoint.hasCurrentWorldFlush(server)) return saveAndVerify(server, player);
+		try (var checkpoint = SourceCheckpoint.begin(server)) {
+			return checkpoint.error() == null && saveAndVerify(server, player);
+		}
 	}
 
-	/** After the world flush and the live removal, verify the current player files. */
-	public static boolean saveSourceVerified(MinecraftServer server, ServerPlayer player) {
-		if (!SourceCheckpoint.sourceHealthVerified()) return false;
-		return saveAndVerify(server, player, true) && SourceCheckpoint.sourceHealthVerified();
-	}
-
-	private static boolean saveAndVerify(MinecraftServer server, ServerPlayer player, boolean source) {
+	private static boolean saveAndVerify(MinecraftServer server, ServerPlayer player) {
+		if (!SourceCheckpoint.writesAllowed(server)) return false;
 		// the latch only fires while the selftest is enabled; a queued fault
 		// must never leak into a normal server if the property went away
 		TestFault fault = null;
@@ -80,16 +80,14 @@ public final class PlayerSaves {
 			EasyEconomyMod.LOGGER.error("player save read-back failed by selftest fault injection");
 			return false;
 		}
-		if (!verifyOnDisk(server, player, source)) return false;
-		if (source) {
-			for (var other : server.getPlayerList().getPlayers()) {
-				if (other != player && !verifyOnDisk(server, other, true)) return false;
-			}
+		if (!verifyOnDisk(server, player)) return false;
+		for (var other : server.getPlayerList().getPlayers()) {
+			if (other != player && !verifyOnDisk(server, other)) return false;
 		}
-		return true;
+		return SourceCheckpoint.writesAllowed(server);
 	}
 
-	private static boolean verifyOnDisk(MinecraftServer server, ServerPlayer player, boolean force) {
+	private static boolean verifyOnDisk(MinecraftServer server, ServerPlayer player) {
 		try {
 			TagValueOutput out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, player.registryAccess());
 			player.getInventory().save(out.list("Inventory", net.minecraft.world.ItemStackWithSlot.CODEC));
@@ -101,10 +99,8 @@ public final class PlayerSaves {
 				EasyEconomyMod.LOGGER.error("player save verification failed: saved inventory does not match live for {}", player.getUUID());
 				return false;
 			}
-			if (force) {
-				try (var channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
-					channel.force(true);
-				}
+			try (var channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
+				channel.force(true);
 			}
 			return true;
 		} catch (Exception e) {

@@ -31,7 +31,7 @@ import java.util.UUID;
 // back. Per-player buy limits persist across restarts so relogging or a
 // reboot can't reset them.
 public final class ShopService {
-	public enum BuyResult { SAVE_FAILED, OK, OK_PARTIAL, OK_SAVE_UNVERIFIED, OK_PARTIAL_SAVE_UNVERIFIED, NO_PRICE, INSUFFICIENT_FUNDS, OVER_MAX, LIMIT_REACHED, BAD_ITEM, NO_ROOM }
+	public enum BuyResult { SOURCE_UNAVAILABLE, SAVE_FAILED, OK, OK_PARTIAL, OK_SAVE_UNVERIFIED, OK_PARTIAL_SAVE_UNVERIFIED, NO_PRICE, INSUFFICIENT_FUNDS, OVER_MAX, LIMIT_REACHED, BAD_ITEM, NO_ROOM }
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 	private static final Type LIMITS_TYPE = new TypeToken<Map<String, Map<String, long[]>>>() {
@@ -166,46 +166,55 @@ public final class ShopService {
 		if (!dev.easyeconomy.util.Inventories.canAbsorb(player.getInventory(), delivery)) {
 			return BuyResult.NO_ROOM;
 		}
-		EconomyCore.Result pay = economy.core().withdraw(player.getUUID(), price, "shop-buy:" + entry.item + "x" + count);
-		if (pay == EconomyCore.Result.INSUFFICIENT_FUNDS) {
-			return BuyResult.INSUFFICIENT_FUNDS;
-		}
-		if (pay != EconomyCore.Result.OK) {
-			return BuyResult.OVER_MAX;
-		}
-		// the payment must reach disk before the items do: a crash may then
-		// lose items, but can never leave both the balance and the items
-		if (!economy.save()) {
-			economy.core().deposit(player.getUUID(), price, "shop-buy-unwind:" + entry.item);
-			economy.save();
-			EasyEconomyMod.LOGGER.error("shop buy aborted: balance save failed, payment reversed");
-			return BuyResult.SAVE_FAILED;
-		}
-		// limit is only recorded once the money actually moved
-		recordLimit(player.getUUID(), entry, count);
-		boolean voided = false;
-		for (ItemStack stack : delivery) {
-			player.getInventory().add(stack);
-			if (!stack.isEmpty()) {
-				// capacity was checked before payment, so a remainder here means
-				// the inventory changed in between. never spill it into a dropped
-				// entity; void it, keep the sale, and say so loudly
-				EasyEconomyMod.LOGGER.error("shop buy overflow: voided {} x {} for {}; the sale stands, an admin should refund",
-						stack.getCount(), entry.item, player.getUUID());
-				stack.setCount(0);
-				voided = true;
+		if (economy.core().balance(player.getUUID()) < price) return BuyResult.INSUFFICIENT_FUNDS;
+		try (var trade = dev.easyeconomy.util.SourceCheckpoint.begin(level.getServer())) {
+			if (trade.error() != null) {
+				player.sendSystemMessage(net.minecraft.network.chat.Component.literal(trade.error()));
+				return BuyResult.SOURCE_UNAVAILABLE;
 			}
+			if (!limitAllows(player.getUUID(), entry, count)) return BuyResult.LIMIT_REACHED;
+			if (!dev.easyeconomy.util.Inventories.canAbsorb(player.getInventory(), delivery)) return BuyResult.NO_ROOM;
+			EconomyCore.Result pay = economy.core().withdraw(player.getUUID(), price, "shop-buy:" + entry.item + "x" + count);
+			if (pay == EconomyCore.Result.INSUFFICIENT_FUNDS) {
+				return BuyResult.INSUFFICIENT_FUNDS;
+			}
+			if (pay != EconomyCore.Result.OK) {
+				return BuyResult.OVER_MAX;
+			}
+			// the payment must reach disk before the items do: a crash may then
+			// lose items, but can never leave both the balance and the items
+			if (!economy.save()) {
+				economy.core().deposit(player.getUUID(), price, "shop-buy-unwind:" + entry.item);
+				economy.save();
+				EasyEconomyMod.LOGGER.error("shop buy aborted: balance save failed, payment reversed");
+				return BuyResult.SAVE_FAILED;
+			}
+			// limit is only recorded once the money actually moved
+			recordLimit(player.getUUID(), entry, count);
+			boolean voided = false;
+			for (ItemStack stack : delivery) {
+				player.getInventory().add(stack);
+				if (!stack.isEmpty()) {
+					// capacity was checked before payment, so a remainder here means
+					// the inventory changed in between. never spill it into a dropped
+					// entity; void it, keep the sale, and say so loudly
+					EasyEconomyMod.LOGGER.error("shop buy overflow: voided {} x {} for {}; the sale stands, an admin should refund",
+							stack.getCount(), entry.item, player.getUUID());
+					stack.setCount(0);
+					voided = true;
+				}
+			}
+			// force the new items to disk and verify by read-back. if the save
+			// cannot be verified the items may already be durable, so the sale
+			// stands: refunding there could leave both the money and the items.
+			// a crash may then lose the delivered items, never duplicate them
+			if (!dev.easyeconomy.util.PlayerSaves.saveAllVerified(level.getServer(), player)) {
+				EasyEconomyMod.LOGGER.error("shop buy: inventory save unverified for {}; the sale stands, a crash now may lose the delivered items",
+						player.getUUID());
+				return voided ? BuyResult.OK_PARTIAL_SAVE_UNVERIFIED : BuyResult.OK_SAVE_UNVERIFIED;
+			}
+			return voided ? BuyResult.OK_PARTIAL : BuyResult.OK;
 		}
-		// force the new items to disk and verify by read-back. if the save
-		// cannot be verified the items may already be durable, so the sale
-		// stands: refunding there could leave both the money and the items.
-		// a crash may then lose the delivered items, never duplicate them
-		if (!dev.easyeconomy.util.PlayerSaves.saveAllVerified(level.getServer(), player)) {
-			EasyEconomyMod.LOGGER.error("shop buy: inventory save unverified for {}; the sale stands, a crash now may lose the delivered items",
-					player.getUUID());
-			return voided ? BuyResult.OK_PARTIAL_SAVE_UNVERIFIED : BuyResult.OK_SAVE_UNVERIFIED;
-		}
-		return voided ? BuyResult.OK_PARTIAL : BuyResult.OK;
 	}
 
 	// Sells the whole held stack at its configured sell price.
@@ -297,63 +306,65 @@ public final class ShopService {
 	public synchronized BatchSale sellSelected(ServerPlayer player, Map<Integer, ItemStack> expected, long quote) {
 		if (expected.isEmpty() || quote <= 0) return new BatchSale(false, "Nothing to sell.");
 		final var server = player.level().getServer();
-		String checkpoint = dev.easyeconomy.util.SourceCheckpoint.beforeIntake(server);
-		if (checkpoint != null) return new BatchSale(false, checkpoint);
-		Map<String, Long> prices = new HashMap<>();
-		for (var category : config.categories) {
-			for (var entry : category.items) if (entry.sellPrice > 0) prices.putIfAbsent(entry.item, entry.sellPrice);
-		}
-		var inventory = player.getInventory();
-		long total = 0;
-		int count = 0;
-		for (var e : expected.entrySet()) {
-			int slot = e.getKey();
-			if (slot < 0 || slot >= 36) return new BatchSale(false, "Invalid sale slot.");
-			ItemStack stack = inventory.getItem(slot);
-			if (stack.isEmpty() || CurrencyItems.isCurrency(stack) || stack.isDamaged()
-					|| !ItemStack.matches(stack, e.getValue())
-					|| !ItemStack.isSameItemSameComponents(stack, new ItemStack(stack.getItem()))) {
-				return new BatchSale(false, "Inventory changed. No items sold.");
+		try (var trade = dev.easyeconomy.util.SourceCheckpoint.begin(server)) {
+			String checkpoint = trade.error();
+			if (checkpoint != null) return new BatchSale(false, checkpoint);
+			Map<String, Long> prices = new HashMap<>();
+			for (var category : config.categories) {
+				for (var entry : category.items) if (entry.sellPrice > 0) prices.putIfAbsent(entry.item, entry.sellPrice);
 			}
-			long price = prices.getOrDefault(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), 0L);
-			if (price <= 0) return new BatchSale(false, "A selected item is no longer accepted.");
-			try { total = Math.addExact(total, Math.multiplyExact(price, stack.getCount())); }
-			catch (ArithmeticException ex) { return new BatchSale(false, "Sale amount is too large."); }
-			count += stack.getCount();
-		}
-		if (total != quote) return new BatchSale(false, "Prices changed. No items sold.");
-		Map<String, Integer> selling = new HashMap<>();
-		for (var stack : expected.values()) selling.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
-		for (var e : selling.entrySet()) {
-			int left = sellRemaining(player.getUUID(), e.getKey());
-			if (left >= 0 && e.getValue() > left) {
-				return new BatchSale(false, "You can sell " + left + " more " + e.getKey().substring(e.getKey().indexOf(':') + 1).replace('_', ' ') + " today. No items sold.");
-			}
-		}
-		expected.keySet().forEach(slot -> inventory.setItem(slot, ItemStack.EMPTY));
-		boolean inventorySaved = dev.easyeconomy.util.PlayerSaves.saveSourceVerified(server, player);
-		String failure = "Inventory could not be saved.";
-		if (inventorySaved) {
-			var result = economy.core().deposit(player.getUUID(), total, "shop-inventory-sell:" + count);
-			if (result == EconomyCore.Result.OK) {
-				economy.changed();
-				selling.forEach((item, n) -> recordSale(player.getUUID(), item, n));
-				if (economy.save()) return new BatchSale(true, "Sold " + count + (count == 1 ? " item for " : " items for ") + economy.format(total) + ".");
-				var undo = economy.core().withdraw(player.getUUID(), total, "shop-inventory-sell-unwind");
-				if (undo != EconomyCore.Result.OK) {
-					EasyEconomyMod.LOGGER.error("Inventory sale unwind failed for {}", player.getUUID());
-					return new BatchSale(false, "Sale needs an admin check. Your items were not restored because the credit could not be reversed.");
+			var inventory = player.getInventory();
+			long total = 0;
+			int count = 0;
+			for (var e : expected.entrySet()) {
+				int slot = e.getKey();
+				if (slot < 0 || slot >= 36) return new BatchSale(false, "Invalid sale slot.");
+				ItemStack stack = inventory.getItem(slot);
+				if (stack.isEmpty() || CurrencyItems.isCurrency(stack) || stack.isDamaged()
+						|| !ItemStack.matches(stack, e.getValue())
+						|| !ItemStack.isSameItemSameComponents(stack, new ItemStack(stack.getItem()))) {
+					return new BatchSale(false, "Inventory changed. No items sold.");
 				}
-				failure = "Balance could not be saved.";
-			} else failure = result == EconomyCore.Result.OVER_MAX_BALANCE
-					? "That would put you over the max balance." : "Sale was refused.";
+				long price = prices.getOrDefault(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), 0L);
+				if (price <= 0) return new BatchSale(false, "A selected item is no longer accepted.");
+				try { total = Math.addExact(total, Math.multiplyExact(price, stack.getCount())); }
+				catch (ArithmeticException ex) { return new BatchSale(false, "Sale amount is too large."); }
+				count += stack.getCount();
+			}
+			if (total != quote) return new BatchSale(false, "Prices changed. No items sold.");
+			Map<String, Integer> selling = new HashMap<>();
+			for (var stack : expected.values()) selling.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
+			for (var e : selling.entrySet()) {
+				int left = sellRemaining(player.getUUID(), e.getKey());
+				if (left >= 0 && e.getValue() > left) {
+					return new BatchSale(false, "You can sell " + left + " more " + e.getKey().substring(e.getKey().indexOf(':') + 1).replace('_', ' ') + " today. No items sold.");
+				}
+			}
+			expected.keySet().forEach(slot -> inventory.setItem(slot, ItemStack.EMPTY));
+			boolean inventorySaved = dev.easyeconomy.util.PlayerSaves.saveAllVerified(server, player);
+			String failure = "Inventory could not be saved.";
+			if (inventorySaved) {
+				var result = economy.core().deposit(player.getUUID(), total, "shop-inventory-sell:" + count);
+				if (result == EconomyCore.Result.OK) {
+					economy.changed();
+					selling.forEach((item, n) -> recordSale(player.getUUID(), item, n));
+					if (economy.save()) return new BatchSale(true, "Sold " + count + (count == 1 ? " item for " : " items for ") + economy.format(total) + ".");
+					var undo = economy.core().withdraw(player.getUUID(), total, "shop-inventory-sell-unwind");
+					if (undo != EconomyCore.Result.OK) {
+						EasyEconomyMod.LOGGER.error("Inventory sale unwind failed for {}", player.getUUID());
+						return new BatchSale(false, "Sale needs an admin check. Your items were not restored because the credit could not be reversed.");
+					}
+					failure = "Balance could not be saved.";
+				} else failure = result == EconomyCore.Result.OVER_MAX_BALANCE
+						? "That would put you over the max balance." : "Sale was refused.";
+			}
+			expected.forEach((slot, stack) -> inventory.setItem(slot, stack.copy()));
+			if (!dev.easyeconomy.util.PlayerSaves.saveAllVerified(server, player)) {
+				EasyEconomyMod.LOGGER.error("Inventory sale rollback save unverified for {}", player.getUUID());
+				return new BatchSale(false, failure + " Items restored for now, but the inventory save could not be verified.");
+			}
+			return new BatchSale(false, failure + " Items returned.");
 		}
-		expected.forEach((slot, stack) -> inventory.setItem(slot, stack.copy()));
-		if (!dev.easyeconomy.util.PlayerSaves.saveAllVerified(server, player)) {
-			EasyEconomyMod.LOGGER.error("Inventory sale rollback save unverified for {}", player.getUUID());
-			return new BatchSale(false, failure + " Items restored for now, but the inventory save could not be verified.");
-		}
-		return new BatchSale(false, failure + " Items returned.");
 	}
 
 	public enum SellResult { OK, NO_ITEM, NO_PRICE, IS_CURRENCY, DAMAGED, OVER_MAX, FAILED, LIMIT_REACHED }

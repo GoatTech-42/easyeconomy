@@ -241,57 +241,59 @@ public final class ShopGui extends MenuGui {
 			}
 		}
 		var saleMenu = player.containerMenu;
-		String checkpoint = dev.easyeconomy.util.SourceCheckpoint.beforeIntake(player.level().getServer());
-		if (checkpoint != null) {
-			player.sendSystemMessage(Component.literal(checkpoint));
-			return;
-		}
-		if (saleMenu != player.containerMenu || !net.minecraft.world.item.ItemStack.matches(taken, saleMenu.getCarried())) return;
-		for (int i = 0; i < takenSlots.size(); i++) {
-			if (!net.minecraft.world.item.ItemStack.matches(takenStacks.get(i), player.getInventory().getItem(takenSlots.get(i)))) return;
-		}
-		player.containerMenu.setCarried(net.minecraft.world.item.ItemStack.EMPTY);
-		for (int slot : takenSlots) {
-			player.getInventory().setItem(slot, net.minecraft.world.item.ItemStack.EMPTY);
-		}
-		if (!dev.easyeconomy.util.PlayerSaves.saveSourceVerified(player.level().getServer(), player)) {
-			restoreTaken(taken, takenSlots, takenStacks);
-			dev.easyeconomy.util.PlayerSaves.saveAllVerified(player.level().getServer(), player);
-			player.sendSystemMessage(Component.literal("could not save your inventory; nothing sold"));
-			return;
-		}
-		net.minecraft.world.item.ItemStack combined = taken.copy();
-		combined.setCount(total);
-		ShopService.SellOutcome outcome = shop.sell(player, combined, entry);
-		if (outcome.result() == ShopService.SellResult.OK && !saveMoney()) {
-			dev.easyeconomy.economy.EconomyCore.Result undo = economy.core().withdraw(player.getUUID(), outcome.value(), "sell-unwind");
-			if (undo != dev.easyeconomy.economy.EconomyCore.Result.OK) {
-				dev.easyeconomy.EasyEconomyMod.LOGGER.error("sell unwind: withdraw returned {} for {}; the balance may keep the sale credit",
-						undo, player.getUUID());
+		try (var trade = dev.easyeconomy.util.SourceCheckpoint.begin(player.level().getServer())) {
+			String checkpoint = trade.error();
+			if (checkpoint != null) {
+				player.sendSystemMessage(Component.literal(checkpoint));
+				return;
 			}
-			outcome = new ShopService.SellOutcome(ShopService.SellResult.FAILED, 0, 0);
-		}
-		if (outcome.result() != ShopService.SellResult.OK) {
-			restoreTaken(taken, takenSlots, takenStacks);
+			if (saleMenu != player.containerMenu || !net.minecraft.world.item.ItemStack.matches(taken, saleMenu.getCarried())) return;
+			for (int i = 0; i < takenSlots.size(); i++) {
+				if (!net.minecraft.world.item.ItemStack.matches(takenStacks.get(i), player.getInventory().getItem(takenSlots.get(i)))) return;
+			}
+			player.containerMenu.setCarried(net.minecraft.world.item.ItemStack.EMPTY);
+			for (int slot : takenSlots) {
+				player.getInventory().setItem(slot, net.minecraft.world.item.ItemStack.EMPTY);
+			}
 			if (!dev.easyeconomy.util.PlayerSaves.saveAllVerified(player.level().getServer(), player)) {
-				dev.easyeconomy.EasyEconomyMod.LOGGER.error("gui sell abort: item returned to {} but the save is unverified",
-						player.getUUID());
+				restoreTaken(taken, takenSlots, takenStacks);
+				dev.easyeconomy.util.PlayerSaves.saveAllVerified(player.level().getServer(), player);
+				player.sendSystemMessage(Component.literal("could not save your inventory; nothing sold"));
+				return;
 			}
-		}
-		switch (outcome.result()) {
-			case OK -> {
-				player.sendSystemMessage(Component
-						.literal("sold " + outcome.count() + " for " + economy.format(outcome.value())));
-				// reopen so the title balance refreshes
-				reopenSelf();
+			net.minecraft.world.item.ItemStack combined = taken.copy();
+			combined.setCount(total);
+			ShopService.SellOutcome outcome = shop.sell(player, combined, entry);
+			if (outcome.result() == ShopService.SellResult.OK && !saveMoney()) {
+				dev.easyeconomy.economy.EconomyCore.Result undo = economy.core().withdraw(player.getUUID(), outcome.value(), "sell-unwind");
+				if (undo != dev.easyeconomy.economy.EconomyCore.Result.OK) {
+					dev.easyeconomy.EasyEconomyMod.LOGGER.error("sell unwind: withdraw returned {} for {}; the balance may keep the sale credit",
+							undo, player.getUUID());
+				}
+				outcome = new ShopService.SellOutcome(ShopService.SellResult.FAILED, 0, 0);
 			}
-			case LIMIT_REACHED -> player.sendSystemMessage(Component.literal("you can sell " + outcome.count() + " more of that today"));
-			case FAILED -> player.sendSystemMessage(Component.literal("could not save your balance; item returned"));
-			case OVER_MAX -> player.sendSystemMessage(Component.literal("that would put you over the max balance"));
-			case IS_CURRENCY -> player.sendSystemMessage(Component.literal("that's currency - use /deposit"));
-			case DAMAGED -> player.sendSystemMessage(Component.literal("the server doesn't buy damaged goods"));
-			case NO_PRICE -> player.sendSystemMessage(Component.literal("the server doesn't buy that"));
-			default -> player.sendSystemMessage(Component.literal("can't sell that"));
+			if (outcome.result() != ShopService.SellResult.OK) {
+				restoreTaken(taken, takenSlots, takenStacks);
+				if (!dev.easyeconomy.util.PlayerSaves.saveAllVerified(player.level().getServer(), player)) {
+					dev.easyeconomy.EasyEconomyMod.LOGGER.error("gui sell abort: item returned to {} but the save is unverified",
+							player.getUUID());
+				}
+			}
+			switch (outcome.result()) {
+				case OK -> {
+					player.sendSystemMessage(Component
+							.literal("sold " + outcome.count() + " for " + economy.format(outcome.value())));
+					// reopen so the title balance refreshes
+					reopenSelf();
+				}
+				case LIMIT_REACHED -> player.sendSystemMessage(Component.literal("you can sell " + outcome.count() + " more of that today"));
+				case FAILED -> player.sendSystemMessage(Component.literal("could not save your balance; item returned"));
+				case OVER_MAX -> player.sendSystemMessage(Component.literal("that would put you over the max balance"));
+				case IS_CURRENCY -> player.sendSystemMessage(Component.literal("that's currency - use /deposit"));
+				case DAMAGED -> player.sendSystemMessage(Component.literal("the server doesn't buy damaged goods"));
+				case NO_PRICE -> player.sendSystemMessage(Component.literal("the server doesn't buy that"));
+				default -> player.sendSystemMessage(Component.literal("can't sell that"));
+			}
 		}
 	}
 
@@ -415,6 +417,7 @@ public final class ShopGui extends MenuGui {
 			case NO_PRICE -> player.sendSystemMessage(Component.literal("Not for sale."));
 			case INSUFFICIENT_FUNDS -> player.sendSystemMessage(Component.literal("Not enough " + dev.easyeconomy.config.ConfigManager.get().currencyPlural + "."));
 			case LIMIT_REACHED -> player.sendSystemMessage(Component.literal("Buy limit reached for this item."));
+			case SOURCE_UNAVAILABLE -> { /* service supplied the save reason */ }
 			case SAVE_FAILED -> player.sendSystemMessage(Component.literal("Could not save your balance; nothing bought."));
 			case NO_ROOM -> player.sendSystemMessage(Component.literal("Your inventory is full."));
 			default -> player.sendSystemMessage(Component.literal("Can't buy that."));
