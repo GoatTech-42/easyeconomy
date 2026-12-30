@@ -275,6 +275,12 @@ public final class EasyEconomyCommands {
 		}
 	}
 
+	private static boolean depositWithinCap(CommandSourceStack source, ServerPlayer player, EconomyService eco, long value) {
+		if (value <= eco.core().maxBalance() - eco.core().balance(player.getUUID())) return true;
+		source.sendFailure(Component.literal("that would put you over the max balance"));
+		return false;
+	}
+
 	private static int depositHand(CommandSourceStack source, EconomyService eco) throws CommandSyntaxException {
 		ServerPlayer player = source.getPlayerOrException();
 		ItemStack held = player.getMainHandItem();
@@ -290,6 +296,7 @@ public final class EasyEconomyCommands {
 			source.sendFailure(Component.literal("bad amount"));
 			return 0;
 		}
+		if (!depositWithinCap(source, player, eco, value)) return 0;
 		// Flush vanilla world state first. Verify the inventory removal
 		// before crediting; these are separate saves, not a joint commit.
 		ItemStack taken = held.copy();
@@ -303,6 +310,7 @@ public final class EasyEconomyCommands {
 				source.sendFailure(Component.literal("held item changed; nothing taken"));
 				return 0;
 			}
+			if (!depositWithinCap(source, player, eco, value)) return 0;
 			player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
 			if (!dev.easyeconomy.util.PlayerSaves.saveAllVerified(source.getServer(), player)) {
 				// No verified inventory removal: restore the coins without credit.
@@ -363,6 +371,7 @@ public final class EasyEconomyCommands {
 			source.sendFailure(Component.literal("no currency items in your inventory"));
 			return 0;
 		}
+		if (!depositWithinCap(source, player, eco, total)) return 0;
 		try (var trade = dev.easyeconomy.util.SourceCheckpoint.begin(source.getServer())) {
 			String checkpoint = trade.error();
 			if (checkpoint != null) {
@@ -375,6 +384,7 @@ public final class EasyEconomyCommands {
 					return 0;
 				}
 			}
+			if (!depositWithinCap(source, player, eco, total)) return 0;
 			var takenAll = slots.values();
 			slots.keySet().forEach(slot -> inv.setItem(slot, ItemStack.EMPTY));
 			if (!dev.easyeconomy.util.PlayerSaves.saveAllVerified(source.getServer(), player)) {
