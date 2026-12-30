@@ -39,6 +39,7 @@ public final class EasyEconomyMod implements ModInitializer {
 		challenges = new ChallengeService(economy);
 		dev.easyeconomy.challenge.ChallengeSources.register();
 		ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+			dev.easyeconomy.util.SourceCheckpoint.reset();
 			economy.load();
 			shop.load();
 			playerShop.load(server.registryAccess());

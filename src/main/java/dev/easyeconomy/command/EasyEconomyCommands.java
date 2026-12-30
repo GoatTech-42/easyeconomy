@@ -280,13 +280,21 @@ public final class EasyEconomyCommands {
 			source.sendFailure(Component.literal("bad amount"));
 			return 0;
 		}
-		// remove the coins first and make that durable, then credit: a crash
-		// may lose the coins but can never leave both the coins and the credit
+		// Flush vanilla world state first. Verify the inventory removal
+		// before crediting; these are separate saves, not a joint commit.
 		ItemStack taken = held.copy();
+		String checkpoint = dev.easyeconomy.util.SourceCheckpoint.beforeIntake(source.getServer());
+		if (checkpoint != null) {
+			source.sendFailure(Component.literal(checkpoint));
+			return 0;
+		}
+		if (!ItemStack.matches(taken, player.getMainHandItem())) {
+			source.sendFailure(Component.literal("held item changed; nothing taken"));
+			return 0;
+		}
 		player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-		if (!savePlayers(source, player)) {
-			// the cleared hand is not provably on disk; put the coins back
-			// and stop, so a crash cannot roll back into a dupe
+		if (!dev.easyeconomy.util.PlayerSaves.saveSourceVerified(source.getServer(), player)) {
+			// No verified inventory removal: restore the coins without credit.
 			player.setItemInHand(InteractionHand.MAIN_HAND, taken);
 			savePlayers(source, player);
 			source.sendFailure(Component.literal("could not save your inventory; nothing deposited"));
@@ -324,6 +332,7 @@ public final class EasyEconomyCommands {
 	private static int depositAll(CommandSourceStack source, EconomyService eco) throws CommandSyntaxException {
 		ServerPlayer player = source.getPlayerOrException();
 		Inventory inv = player.getInventory();
+		var slots = new java.util.LinkedHashMap<Integer, ItemStack>();
 		long total = 0;
 		try {
 			for (int i = 0; i < inv.getContainerSize(); i++) {
@@ -331,6 +340,7 @@ public final class EasyEconomyCommands {
 				long denom = CurrencyItems.denominationOf(stack);
 				if (denom > 0) {
 					total = Math.addExact(total, Math.multiplyExact(denom, stack.getCount()));
+					slots.put(i, stack.copy());
 				}
 			}
 		} catch (ArithmeticException e) {
@@ -341,18 +351,21 @@ public final class EasyEconomyCommands {
 			source.sendFailure(Component.literal("no currency items in your inventory"));
 			return 0;
 		}
-		// same rule as /deposit: coins leave first, credit follows, and a
-		// rejected deposit returns every stack exactly as it was
-		java.util.List<ItemStack> takenAll = new java.util.ArrayList<>();
-		for (int i = 0; i < inv.getContainerSize(); i++) {
-			if (CurrencyItems.denominationOf(inv.getItem(i)) > 0) {
-				takenAll.add(inv.getItem(i).copy());
-				inv.setItem(i, ItemStack.EMPTY);
+		String checkpoint = dev.easyeconomy.util.SourceCheckpoint.beforeIntake(source.getServer());
+		if (checkpoint != null) {
+			source.sendFailure(Component.literal(checkpoint));
+			return 0;
+		}
+		for (var slot : slots.entrySet()) {
+			if (!ItemStack.matches(slot.getValue(), inv.getItem(slot.getKey()))) {
+				source.sendFailure(Component.literal("currency slots changed; nothing taken"));
+				return 0;
 			}
 		}
-		if (!savePlayers(source, player)) {
-			// the cleared inventory is not provably on disk; put the coins
-			// back and stop, so a crash cannot roll back into a dupe
+		var takenAll = slots.values();
+		slots.keySet().forEach(slot -> inv.setItem(slot, ItemStack.EMPTY));
+		if (!dev.easyeconomy.util.PlayerSaves.saveSourceVerified(source.getServer(), player)) {
+			// No verified inventory removal: restore the coins without credit.
 			for (ItemStack back : takenAll) {
 				player.getInventory().add(back);
 				if (!back.isEmpty()) {
@@ -421,6 +434,7 @@ public final class EasyEconomyCommands {
 			case IS_CURRENCY -> source.sendFailure(Component.literal("currency items can't be listed"));
 			case BAD_PRICE -> source.sendFailure(Component.literal("bad price"));
 			case TOO_MANY -> source.sendFailure(Component.literal("you have too many listings already"));
+			case SOURCE_UNAVAILABLE -> { /* service supplied the save reason */ }
 			case FAILED -> source.sendFailure(Component.literal("listing failed safely - your item was returned"));
 			default -> source.sendFailure(Component.literal("can't list that"));
 		}
@@ -434,11 +448,19 @@ public final class EasyEconomyCommands {
 			source.sendFailure(Component.literal("hold an item to sell it"));
 			return 0;
 		}
-		// item leaves the hand first and that removal is forced to disk,
-		// then the payout: a crash can lose the sale, never duplicate it
+		// World flush and verified inventory removal precede payout.
 		ItemStack taken = held.copy();
+		String checkpoint = dev.easyeconomy.util.SourceCheckpoint.beforeIntake(source.getServer());
+		if (checkpoint != null) {
+			source.sendFailure(Component.literal(checkpoint));
+			return 0;
+		}
+		if (!ItemStack.matches(taken, player.getMainHandItem())) {
+			source.sendFailure(Component.literal("held item changed; nothing taken"));
+			return 0;
+		}
 		player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-		if (!savePlayers(source, player)) {
+		if (!dev.easyeconomy.util.PlayerSaves.saveSourceVerified(source.getServer(), player)) {
 			player.setItemInHand(InteractionHand.MAIN_HAND, taken);
 			savePlayers(source, player);
 			source.sendFailure(Component.literal("could not save your inventory; nothing sold"));

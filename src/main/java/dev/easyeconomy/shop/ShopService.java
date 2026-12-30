@@ -296,6 +296,9 @@ public final class ShopService {
 	/** Buys selected whole, plain inventory stacks from a player as one save. */
 	public synchronized BatchSale sellSelected(ServerPlayer player, Map<Integer, ItemStack> expected, long quote) {
 		if (expected.isEmpty() || quote <= 0) return new BatchSale(false, "Nothing to sell.");
+		final var server = player.level().getServer();
+		String checkpoint = dev.easyeconomy.util.SourceCheckpoint.beforeIntake(server);
+		if (checkpoint != null) return new BatchSale(false, checkpoint);
 		Map<String, Long> prices = new HashMap<>();
 		for (var category : config.categories) {
 			for (var entry : category.items) if (entry.sellPrice > 0) prices.putIfAbsent(entry.item, entry.sellPrice);
@@ -326,9 +329,9 @@ public final class ShopService {
 			if (left >= 0 && e.getValue() > left) {
 				return new BatchSale(false, "You can sell " + left + " more " + e.getKey().substring(e.getKey().indexOf(':') + 1).replace('_', ' ') + " today. No items sold.");
 			}
-		}		final var server = player.level().getServer();
+		}
 		expected.keySet().forEach(slot -> inventory.setItem(slot, ItemStack.EMPTY));
-		boolean inventorySaved = dev.easyeconomy.util.PlayerSaves.saveAllVerified(server, player);
+		boolean inventorySaved = dev.easyeconomy.util.PlayerSaves.saveSourceVerified(server, player);
 		String failure = "Inventory could not be saved.";
 		if (inventorySaved) {
 			var result = economy.core().deposit(player.getUUID(), total, "shop-inventory-sell:" + count);

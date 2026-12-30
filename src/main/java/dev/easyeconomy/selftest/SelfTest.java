@@ -60,13 +60,13 @@ public final class SelfTest {
 	private SelfTest() {
 	}
 
-	// Only the two real modes enable the selftest. The gradle dev runtime
+	// Only real test modes enable the selftest. The gradle dev runtime
 	// passes -Deasyeconomy.selftest=off by default, and "off" (or anything
 	// else unexpected) must mean off: otherwise every dev server would run
 	// the verify plan against a world that was never staged.
 	public static boolean enabled() {
 		String mode = System.getProperty("easyeconomy.selftest");
-		return "run".equals(mode) || "verify".equals(mode);
+		return "run".equals(mode) || "verify".equals(mode) || "checkpoint".equals(mode);
 	}
 
 	// thrown after a failed check so the rest of the stage does not run
@@ -82,10 +82,10 @@ public final class SelfTest {
 			server = s;
 			started = true;
 		});
-		if ("run".equals(System.getProperty("easyeconomy.selftest"))) {
-			planRun();
-		} else {
-			planVerify();
+		switch (System.getProperty("easyeconomy.selftest")) {
+			case "run" -> planRun();
+			case "checkpoint" -> planCheckpoint();
+			default -> planVerify();
 		}
 		ServerTickEvents.END_SERVER_TICK.register(s -> {
 			if (!started || failed) {
@@ -104,6 +104,39 @@ public final class SelfTest {
 					s.halt(false);
 				}
 			}
+		});
+	}
+
+	private static void planCheckpoint() {
+		stages.put(20, () -> {
+			a = fakePlayer("itest_a");
+			b = fakePlayer("itest_b");
+			var ps = EasyEconomyMod.playerShop();
+			var hand = net.minecraft.world.InteractionHand.MAIN_HAND;
+			a.setItemInHand(hand, new ItemStack(Items.IRON_INGOT, 3));
+			dev.easyeconomy.util.SourceCheckpoint.refuseNextForTesting();
+			check("listing refuses a rejected world save before removing anything",
+				ps.list(a, 5) == PlayerShopService.ListResult.SOURCE_UNAVAILABLE
+					&& a.getMainHandItem().getCount() == 3 && ps.all().isEmpty());
+			PlayerSaves.scriptForTesting(PlayerSaves.TestFault.SKIP_AND_UNVERIFIED);
+			check("listing refuses an unverified player save without making escrow",
+				ps.list(a, 5) == PlayerShopService.ListResult.FAILED
+					&& countItem(a, Items.IRON_INGOT) == 3 && ps.all().isEmpty());
+			a.getInventory().clearContent();
+			a.setItemInHand(hand, new ItemStack(Items.IRON_INGOT, 3));
+			check("ordinary listing succeeds after source saves",
+				ps.list(a, 5) == PlayerShopService.ListResult.OK && ps.all().size() == 1
+					&& countItem(a, Items.IRON_INGOT) == 0);
+			long before = bal(a);
+			as(a, "withdraw 5");
+			check("withdraw makes 5 coins available", coinValue(a) == 5 && bal(a) == before - 5);
+			dev.easyeconomy.util.SourceCheckpoint.refuseNextForTesting();
+			as(a, "deposit all");
+			check("deposit refuses a rejected world save", coinValue(a) == 5 && bal(a) == before - 5);
+			as(a, "deposit all");
+			check("ordinary deposit succeeds after source saves", coinValue(a) == 0 && bal(a) == before);
+			EasyEconomyMod.LOGGER.info("SELFTEST CHECKPOINT DONE");
+			server.halt(false);
 		});
 	}
 

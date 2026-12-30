@@ -215,6 +215,7 @@ public final class SellItemGui extends MenuGui {
 			case IS_CURRENCY -> player.sendSystemMessage(Component.literal("Currency items can't be listed."));
 			case BAD_PRICE -> player.sendSystemMessage(Component.literal("Bad price."));
 			case TOO_MANY -> player.sendSystemMessage(Component.literal("You have too many listings already."));
+			case SOURCE_UNAVAILABLE -> { /* service supplied the save reason */ }
 			case FAILED -> player.sendSystemMessage(Component.literal("Listing failed safely - your item was returned."));
 		}
 	}

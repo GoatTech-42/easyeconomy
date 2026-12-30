@@ -194,7 +194,7 @@ public final class ShopGui extends MenuGui {
 	// Sells the carried stack at the clicked entry's own price, with the
 	// same crash discipline as /sell: the stacks leave the inventory and
 	// that removal is forced to disk first, then the payout, then the
-	// balance save - a crash can lose the sale, never duplicate it. The
+	// balance save. These writes are not a joint commit. The
 	// cursor slot itself is never part of a player save (vanilla keeps it
 	// in memory only), so a failure puts the stack back on the cursor,
 	// where the usual menu-close settling applies. A shift-click also sells
@@ -240,11 +240,21 @@ public final class ShopGui extends MenuGui {
 				}
 			}
 		}
+		var saleMenu = player.containerMenu;
+		String checkpoint = dev.easyeconomy.util.SourceCheckpoint.beforeIntake(player.level().getServer());
+		if (checkpoint != null) {
+			player.sendSystemMessage(Component.literal(checkpoint));
+			return;
+		}
+		if (saleMenu != player.containerMenu || !net.minecraft.world.item.ItemStack.matches(taken, saleMenu.getCarried())) return;
+		for (int i = 0; i < takenSlots.size(); i++) {
+			if (!net.minecraft.world.item.ItemStack.matches(takenStacks.get(i), player.getInventory().getItem(takenSlots.get(i)))) return;
+		}
 		player.containerMenu.setCarried(net.minecraft.world.item.ItemStack.EMPTY);
 		for (int slot : takenSlots) {
 			player.getInventory().setItem(slot, net.minecraft.world.item.ItemStack.EMPTY);
 		}
-		if (!dev.easyeconomy.util.PlayerSaves.saveAllVerified(player.level().getServer(), player)) {
+		if (!dev.easyeconomy.util.PlayerSaves.saveSourceVerified(player.level().getServer(), player)) {
 			restoreTaken(taken, takenSlots, takenStacks);
 			dev.easyeconomy.util.PlayerSaves.saveAllVerified(player.level().getServer(), player);
 			player.sendSystemMessage(Component.literal("could not save your inventory; nothing sold"));
