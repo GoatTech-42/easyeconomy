@@ -464,6 +464,11 @@ public final class EasyEconomyCommands {
 		}
 		// World flush and verified inventory removal precede payout.
 		ItemStack taken = held.copy();
+		var quote = shop.quoteSale(player, taken);
+		if (quote.result() != ShopService.SellResult.OK) {
+			source.sendFailure(Component.literal(saleFailure(quote)));
+			return 0;
+		}
 		try (var trade = dev.easyeconomy.util.SourceCheckpoint.begin(source.getServer())) {
 			String checkpoint = trade.error();
 			if (checkpoint != null) {
@@ -472,6 +477,12 @@ public final class EasyEconomyCommands {
 			}
 			if (!ItemStack.matches(taken, player.getMainHandItem())) {
 				source.sendFailure(Component.literal("held item changed; nothing taken"));
+				return 0;
+			}
+			var current = shop.quoteSale(player, taken);
+			if (!current.equals(quote)) {
+				source.sendFailure(Component.literal(current.result() == ShopService.SellResult.OK
+						? "the sale price changed; nothing sold" : saleFailure(current)));
 				return 0;
 			}
 			player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
@@ -495,24 +506,28 @@ public final class EasyEconomyCommands {
 					EasyEconomyMod.LOGGER.error("sell abort: item returned to {} but the save is unverified", player.getUUID());
 				}
 			}
-			switch (outcome.result()) {
-				case LIMIT_REACHED -> source.sendFailure(Component.literal("you can sell " + outcome.count() + " more of that today"));
-				case OK -> {
-					long soldCount = outcome.count();
-					long soldValue = outcome.value();
-					source.sendSuccess(() -> Component.literal("sold " + soldCount + " for " + eco.format(soldValue)), false);
-					return 1;
-				}
-				case FAILED -> source.sendFailure(Component.literal("could not save your balance; item returned"));
-				case NO_ITEM -> source.sendFailure(Component.literal("hold an item to sell it"));
-				case IS_CURRENCY -> source.sendFailure(Component.literal("that's currency - use /deposit"));
-				case DAMAGED -> source.sendFailure(Component.literal("the server doesn't buy damaged goods"));
-				case NO_PRICE -> source.sendFailure(Component.literal("the server doesn't buy that"));
-				case OVER_MAX -> source.sendFailure(Component.literal("that would put you over the max balance"));
-				default -> source.sendFailure(Component.literal("can't sell that"));
+			if (outcome.result() == ShopService.SellResult.OK) {
+				long soldCount = outcome.count();
+				long soldValue = outcome.value();
+				source.sendSuccess(() -> Component.literal("sold " + soldCount + " for " + eco.format(soldValue)), false);
+				return 1;
 			}
+			source.sendFailure(Component.literal(saleFailure(outcome)));
 			return 0;
 		}
+	}
+
+	private static String saleFailure(ShopService.SellOutcome quote) {
+		return switch (quote.result()) {
+			case LIMIT_REACHED -> "you can sell " + quote.count() + " more of that today";
+			case FAILED -> "could not save your balance; item returned";
+			case NO_ITEM -> "hold an item to sell it";
+			case IS_CURRENCY -> "that's currency - use /deposit";
+			case DAMAGED -> "the server doesn't buy damaged goods";
+			case NO_PRICE -> "the server doesn't buy that";
+			case OVER_MAX -> "that would put you over the max balance";
+			default -> "can't sell that";
+		};
 	}
 
 	private enum AdminOp { GIVE, TAKE, SET }

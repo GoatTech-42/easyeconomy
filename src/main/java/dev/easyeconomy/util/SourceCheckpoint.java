@@ -17,6 +17,7 @@ public final class SourceCheckpoint {
 	private static Trade active;
 	private static long lastCompleted = Long.MIN_VALUE;
 	private static boolean refuseNextForTest;
+	private static Long rateClockForTest;
 
 	private SourceCheckpoint() {}
 
@@ -25,6 +26,7 @@ public final class SourceCheckpoint {
 		saving = false;
 		active = null;
 		refuseNextForTest = false;
+		rateClockForTest = null;
 		sourceWriteFailed.set(false);
 	}
 
@@ -38,6 +40,17 @@ public final class SourceCheckpoint {
 	public static void refuseNextForTesting() {
 		if (!SelfTest.enabled()) throw new IllegalStateException("selftest only");
 		refuseNextForTest = true;
+	}
+
+	/** Run the real cooldown rule without depending on test wall-clock timing. */
+	public static void rateClockForTesting(long nanos) {
+		if (!SelfTest.enabled()) throw new IllegalStateException("selftest only");
+		if (rateClockForTest == null) lastCompleted = Long.MIN_VALUE;
+		rateClockForTest = nanos;
+	}
+
+	private static long rateNow() {
+		return SelfTest.enabled() && rateClockForTest != null ? rateClockForTest : System.nanoTime();
 	}
 
 	/** One synchronous trade can reuse its own world flush, never another trade's. */
@@ -65,8 +78,8 @@ public final class SourceCheckpoint {
 			refuseNextForTest = false;
 			return new Trade(server, UNAVAILABLE);
 		}
-		if (!SelfTest.enabled() && lastCompleted != Long.MIN_VALUE
-				&& System.nanoTime() - lastCompleted < MIN_INTERVAL_NANOS) return new Trade(server, BUSY);
+		if ((!SelfTest.enabled() || rateClockForTest != null) && lastCompleted != Long.MIN_VALUE
+				&& rateNow() - lastCompleted < MIN_INTERVAL_NANOS) return new Trade(server, BUSY);
 		saving = true;
 		try {
 			// Match vanilla save-all order before trade effects: checkpoint
@@ -81,7 +94,7 @@ public final class SourceCheckpoint {
 			return new Trade(server, UNAVAILABLE);
 		} finally {
 			saving = false;
-			lastCompleted = System.nanoTime();
+			lastCompleted = rateNow();
 		}
 	}
 

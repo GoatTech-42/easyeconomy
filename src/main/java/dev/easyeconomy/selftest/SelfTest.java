@@ -175,6 +175,37 @@ public final class SelfTest {
 			} catch (java.io.IOException e) {
 				throw new java.io.UncheckedIOException(e);
 			}
+			// This clock runs the same shared cooldown check as production.
+			dev.easyeconomy.util.SourceCheckpoint.rateClockForTesting(0);
+			var glass = shop.config().categories.stream().flatMap(category -> category.items.stream())
+				.filter(entry -> entry.item.equals("minecraft:glass")).findFirst().orElseThrow();
+			glass.sellLimit = new dev.easyeconomy.shop.ShopConfig.BuyLimit();
+			glass.sellLimit.count = 1;
+			glass.sellLimit.seconds = 3600;
+			long beforeSaleA = bal(a), beforeSaleB = bal(b);
+			a.setItemInHand(hand, new ItemStack(Items.STONE));
+			as(a, "sell");
+			check("unpriced held sale leaves the item and balance untouched", a.getMainHandItem().is(Items.STONE) && bal(a) == beforeSaleA);
+			a.setItemInHand(hand, new ItemStack(Items.GLASS, 2));
+			as(a, "sell");
+			check("over-limit held sale leaves the full stack", a.getMainHandItem().getCount() == 2 && bal(a) == beforeSaleA);
+			a.getInventory().setItem(8, new ItemStack(Items.GLASS, 2));
+			var refused = shop.sellSelected(a, java.util.Map.of(8, new ItemStack(Items.GLASS, 2)), 2);
+			check("over-limit inventory sale does not consume its stack", !refused.success() && a.getInventory().getItem(8).getCount() == 2);
+			b.setItemInHand(hand, new ItemStack(Items.GLASS));
+			as(b, "sell");
+			check("valid sale can immediately follow declined prices and limits", b.getMainHandItem().isEmpty() && bal(b) == beforeSaleB + 1);
+			a.getInventory().setItem(8, new ItemStack(Items.GLASS));
+			var blocked = shop.sellSelected(a, java.util.Map.of(8, new ItemStack(Items.GLASS)), 1);
+			check("second player's valid sale is held by shared cooldown", !blocked.success()
+				&& blocked.message().equals(dev.easyeconomy.util.SourceCheckpoint.BUSY) && bal(a) == beforeSaleA);
+			dev.easyeconomy.util.SourceCheckpoint.rateClockForTesting(999_999_999);
+			check("cooldown still active just below one second",
+				!shop.sellSelected(a, java.util.Map.of(8, new ItemStack(Items.GLASS)), 1).success());
+			dev.easyeconomy.util.SourceCheckpoint.rateClockForTesting(1_000_000_000);
+			check("valid inventory sale resumes at one second",
+				shop.sellSelected(a, java.util.Map.of(8, new ItemStack(Items.GLASS)), 1).success()
+					&& a.getInventory().getItem(8).isEmpty() && bal(a) == beforeSaleA + 1);
 			EasyEconomyMod.LOGGER.info("SELFTEST CHECKPOINT DONE");
 			server.halt(false);
 		});

@@ -219,6 +219,10 @@ public final class ShopService {
 
 	// Sells the whole held stack at its configured sell price.
 	public synchronized SellOutcome sell(ServerPlayer player, ItemStack held) {
+		return commitSale(player, held, quoteSale(player, held));
+	}
+
+	public synchronized SellOutcome quoteSale(ServerPlayer player, ItemStack held) {
 		if (held.isEmpty()) {
 			return new SellOutcome(SellResult.NO_ITEM, 0, 0);
 		}
@@ -248,7 +252,7 @@ public final class ShopService {
 		if (match == null) {
 			return new SellOutcome(SellResult.NO_PRICE, 0, 0);
 		}
-		return sellAt(player, held, match, id);
+		return quoteAt(player, held, match, id);
 	}
 
 	// Sells the whole held stack at the price of the exact entry the seller
@@ -256,6 +260,10 @@ public final class ShopService {
 	// match above; when two entries list the same item at different sell
 	// prices, this path pays the price the clicked entry advertised.
 	public synchronized SellOutcome sell(ServerPlayer player, ItemStack held, ShopConfig.Entry entry) {
+		return commitSale(player, held, quoteSale(player, held, entry));
+	}
+
+	public synchronized SellOutcome quoteSale(ServerPlayer player, ItemStack held, ShopConfig.Entry entry) {
 		if (held.isEmpty()) {
 			return new SellOutcome(SellResult.NO_ITEM, 0, 0);
 		}
@@ -274,10 +282,10 @@ public final class ShopService {
 		if (entry.sellPrice <= 0 || !id.toString().equals(entry.item)) {
 			return new SellOutcome(SellResult.NO_PRICE, 0, 0);
 		}
-		return sellAt(player, held, entry, id);
+		return quoteAt(player, held, entry, id);
 	}
 
-	private SellOutcome sellAt(ServerPlayer player, ItemStack held, ShopConfig.Entry entry, Identifier id) {
+	private SellOutcome quoteAt(ServerPlayer player, ItemStack held, ShopConfig.Entry entry, Identifier id) {
 		int left = sellRemaining(player.getUUID(), id.toString());
 		if (left >= 0 && held.getCount() > left) {
 			return new SellOutcome(SellResult.LIMIT_REACHED, 0, left);
@@ -288,7 +296,16 @@ public final class ShopService {
 		} catch (ArithmeticException e) {
 			return new SellOutcome(SellResult.OVER_MAX, 0, 0);
 		}
-		EconomyCore.Result result = economy.core().deposit(player.getUUID(), value, "shop-sell:" + id + "x" + held.getCount());
+		if (value > economy.core().maxBalance() - economy.core().balance(player.getUUID())) {
+			return new SellOutcome(SellResult.OVER_MAX, 0, 0);
+		}
+		return new SellOutcome(SellResult.OK, value, held.getCount());
+	}
+
+	private SellOutcome commitSale(ServerPlayer player, ItemStack held, SellOutcome quote) {
+		if (quote.result() != SellResult.OK) return quote;
+		Identifier id = BuiltInRegistries.ITEM.getKey(held.getItem());
+		EconomyCore.Result result = economy.core().deposit(player.getUUID(), quote.value(), "shop-sell:" + id + "x" + held.getCount());
 		if (result == EconomyCore.Result.OVER_MAX_BALANCE) {
 			return new SellOutcome(SellResult.OVER_MAX, 0, 0);
 		}
@@ -297,49 +314,68 @@ public final class ShopService {
 		}
 		recordSale(player.getUUID(), id.toString(), held.getCount());
 		economy.changed();
-		return new SellOutcome(SellResult.OK, value, held.getCount());
+		return quote;
 	}
 
 	public record BatchSale(boolean success, String message) { }
 
+	private record BatchQuote(long total, int count, Map<String, Integer> selling, String error) {
+		static BatchQuote rejected(String error) { return new BatchQuote(0, 0, Map.of(), error); }
+	}
+
+	private BatchQuote quoteBatch(ServerPlayer player, Map<Integer, ItemStack> expected, long quote) {
+		Map<String, Long> prices = new HashMap<>();
+		for (var category : config.categories) {
+			for (var entry : category.items) if (entry.sellPrice > 0) prices.putIfAbsent(entry.item, entry.sellPrice);
+		}
+		var inventory = player.getInventory();
+		long total = 0;
+		int count = 0;
+		for (var e : expected.entrySet()) {
+			int slot = e.getKey();
+			if (slot < 0 || slot >= 36) return BatchQuote.rejected("Invalid sale slot.");
+			ItemStack stack = inventory.getItem(slot);
+			if (stack.isEmpty() || CurrencyItems.isCurrency(stack) || stack.isDamaged()
+					|| !ItemStack.matches(stack, e.getValue())
+					|| !ItemStack.isSameItemSameComponents(stack, new ItemStack(stack.getItem()))) {
+				return BatchQuote.rejected("Inventory changed. No items sold.");
+			}
+			long price = prices.getOrDefault(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), 0L);
+			if (price <= 0) return BatchQuote.rejected("A selected item is no longer accepted.");
+			try { total = Math.addExact(total, Math.multiplyExact(price, stack.getCount())); }
+			catch (ArithmeticException ex) { return BatchQuote.rejected("Sale amount is too large."); }
+			count += stack.getCount();
+		}
+		if (total != quote) return BatchQuote.rejected("Prices changed. No items sold.");
+		Map<String, Integer> selling = new HashMap<>();
+		for (var stack : expected.values()) selling.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
+		for (var e : selling.entrySet()) {
+			int left = sellRemaining(player.getUUID(), e.getKey());
+			if (left >= 0 && e.getValue() > left) {
+				return BatchQuote.rejected("You can sell " + left + " more " + e.getKey().substring(e.getKey().indexOf(':') + 1).replace('_', ' ') + " today. No items sold.");
+			}
+		}
+		if (total > economy.core().maxBalance() - economy.core().balance(player.getUUID())) {
+			return BatchQuote.rejected("That would put you over the max balance.");
+		}
+		return new BatchQuote(total, count, selling, null);
+	}
+
 	/** Buys selected whole, plain inventory stacks from a player as one save. */
 	public synchronized BatchSale sellSelected(ServerPlayer player, Map<Integer, ItemStack> expected, long quote) {
 		if (expected.isEmpty() || quote <= 0) return new BatchSale(false, "Nothing to sell.");
+		var initial = quoteBatch(player, expected, quote);
+		if (initial.error() != null) return new BatchSale(false, initial.error());
 		final var server = player.level().getServer();
 		try (var trade = dev.easyeconomy.util.SourceCheckpoint.begin(server)) {
 			String checkpoint = trade.error();
 			if (checkpoint != null) return new BatchSale(false, checkpoint);
-			Map<String, Long> prices = new HashMap<>();
-			for (var category : config.categories) {
-				for (var entry : category.items) if (entry.sellPrice > 0) prices.putIfAbsent(entry.item, entry.sellPrice);
-			}
+			var current = quoteBatch(player, expected, quote);
+			if (current.error() != null) return new BatchSale(false, current.error());
 			var inventory = player.getInventory();
-			long total = 0;
-			int count = 0;
-			for (var e : expected.entrySet()) {
-				int slot = e.getKey();
-				if (slot < 0 || slot >= 36) return new BatchSale(false, "Invalid sale slot.");
-				ItemStack stack = inventory.getItem(slot);
-				if (stack.isEmpty() || CurrencyItems.isCurrency(stack) || stack.isDamaged()
-						|| !ItemStack.matches(stack, e.getValue())
-						|| !ItemStack.isSameItemSameComponents(stack, new ItemStack(stack.getItem()))) {
-					return new BatchSale(false, "Inventory changed. No items sold.");
-				}
-				long price = prices.getOrDefault(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), 0L);
-				if (price <= 0) return new BatchSale(false, "A selected item is no longer accepted.");
-				try { total = Math.addExact(total, Math.multiplyExact(price, stack.getCount())); }
-				catch (ArithmeticException ex) { return new BatchSale(false, "Sale amount is too large."); }
-				count += stack.getCount();
-			}
-			if (total != quote) return new BatchSale(false, "Prices changed. No items sold.");
-			Map<String, Integer> selling = new HashMap<>();
-			for (var stack : expected.values()) selling.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
-			for (var e : selling.entrySet()) {
-				int left = sellRemaining(player.getUUID(), e.getKey());
-				if (left >= 0 && e.getValue() > left) {
-					return new BatchSale(false, "You can sell " + left + " more " + e.getKey().substring(e.getKey().indexOf(':') + 1).replace('_', ' ') + " today. No items sold.");
-				}
-			}
+			long total = current.total();
+			int count = current.count();
+			var selling = current.selling();
 			expected.keySet().forEach(slot -> inventory.setItem(slot, ItemStack.EMPTY));
 			boolean inventorySaved = dev.easyeconomy.util.PlayerSaves.saveAllVerified(server, player);
 			String failure = "Inventory could not be saved.";
@@ -398,7 +434,10 @@ public final class ShopService {
 	public synchronized int sellRemaining(UUID player, String item) {
 		var limit = sellLimit(item);
 		if (limit == null) return -1;
-		return (int) Math.max(0, limit.count - sellWindow(player, item, limit)[1]);
+		var byItem = limits.get(player.toString());
+		long[] window = byItem == null ? null : byItem.get("sell:" + item);
+		if (window == null || window[0] == 0 || System.currentTimeMillis() - window[0] >= limit.seconds * 1000L) return limit.count;
+		return (int) Math.max(0, limit.count - window[1]);
 	}
 
 	private synchronized void recordSale(UUID player, String item, int count) {
