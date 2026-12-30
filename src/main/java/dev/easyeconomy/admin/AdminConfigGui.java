@@ -88,7 +88,7 @@ public final class AdminConfigGui extends MenuGui {
 	// The one permission check every path funnels through: opening the gui,
 	// every click in it, and every typed value.
 	public static boolean allowed(ServerPlayer player) {
-		return Commands.LEVEL_ADMINS.check(player.permissions());
+		return player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_ADMIN);
 	}
 
 	@Override

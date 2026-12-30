@@ -90,4 +90,8 @@ final class FakeConnection extends Connection {
 	public SocketAddress getRemoteAddress() {
 		return LOCAL;
 	}
+
+	@Override
+	public void disconnectNonBlocking(net.minecraft.network.DisconnectionDetails details) {
+	}
 }
