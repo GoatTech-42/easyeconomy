@@ -37,7 +37,7 @@ import java.util.UUID;
 // creates value (half-deliveries are dropped and reported, never
 // repeated or completed).
 public final class PlayerShopService implements TxStore {
-	public enum ListResult { OK, NO_ITEM, IS_CURRENCY, BAD_PRICE, TOO_MANY, FAILED }
+	public enum ListResult { OK, NO_ITEM, IS_CURRENCY, BAD_PRICE, TOO_MANY, SOURCE_UNAVAILABLE, FAILED }
 
 	public enum BuyResult { OK, NOT_FOUND, OWN_LISTING, INSUFFICIENT_FUNDS, SELLER_OVER_MAX, NO_ROOM, FAILED }
 
@@ -97,6 +97,14 @@ public final class PlayerShopService implements TxStore {
 		if (of(player.getUUID()).size() >= ConfigManager.get().maxListingsPerPlayer) {
 			return ListResult.TOO_MANY;
 		}
+		ItemStack requested = held.copy();
+		String checkpoint = dev.easyeconomy.util.SourceCheckpoint.beforeIntake(server);
+		if (checkpoint != null) {
+			player.sendSystemMessage(net.minecraft.network.chat.Component.literal(checkpoint));
+			return ListResult.SOURCE_UNAVAILABLE;
+		}
+		held = slot == -1 ? player.getMainHandItem() : player.getInventory().getItem(slot);
+		if (held.isEmpty() || !ItemStack.matches(held, requested)) return ListResult.NO_ITEM;
 		Listing listing = new Listing(UUID.randomUUID(), player.getUUID(),
 				player.getName().getString(), held.copy(), price,
 				System.currentTimeMillis(), ops());
@@ -288,6 +296,12 @@ public final class PlayerShopService implements TxStore {
 			return false;
 		}
 		return dev.easyeconomy.util.PlayerSaves.saveAllVerified(server, p);
+	}
+
+	@Override
+	public boolean saveSourcePlayer(UUID player) {
+		ServerPlayer p = server.getPlayerList().getPlayer(player);
+		return p != null && dev.easyeconomy.util.PlayerSaves.saveSourceVerified(server, p);
 	}
 
 	public synchronized TxStore.MoneyMove moveMoney(UUID from, UUID to, long amount, String reason) {
