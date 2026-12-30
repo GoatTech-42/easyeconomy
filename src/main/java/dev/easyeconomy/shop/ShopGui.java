@@ -307,6 +307,7 @@ public final class ShopGui extends MenuGui {
 			case OVER_MAX -> "that would put you over the max balance";
 			case IS_CURRENCY -> "that's currency - use /deposit";
 			case DAMAGED -> "the server doesn't buy damaged goods";
+			case NOT_PLAIN -> "the server buys only plain items (no names, enchantments or contents)";
 			case NO_PRICE -> "the server doesn't buy that";
 			default -> "can't sell that";
 		};

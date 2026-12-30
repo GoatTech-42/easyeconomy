@@ -905,7 +905,7 @@ public final class WorldMenu {
 		var snapshot = shop.config();
 		var stock = WorldSales.scan(player, snapshot);
 		sellLines.values().removeIf(l -> !WorldSales.matches(l, stock.get(l.slot())));
-		title(19, "Sell", "Click stacks to pick them");
+		title(19, "Sell", "Pick stacks. Plain items only.");
 		button(432, 83, 100, 34, "Select all", false, () -> sellLines.putAll(stock));
 		button(540, 83, 80, 34, "Clear", false, sellLines::clear);
 		for (int i = 0; i < 36; i++) {

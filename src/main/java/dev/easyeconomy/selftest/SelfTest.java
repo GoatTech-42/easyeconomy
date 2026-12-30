@@ -748,6 +748,23 @@ public final class SelfTest {
 						returned4.getEnchantments().size() == 1 && returned4.getEnchantments()
 								.getLevel(server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT)
 										.getOrThrow(net.minecraft.world.item.enchantment.Enchantments.UNBREAKING)) == 1);
+
+				// undamaged but modified stacks are refused by /sell hand, like the menus
+				a.getInventory().clearContent();
+				console("eco set itest_a 100");
+				var named = new ItemStack(Items.DIAMOND_CHESTPLATE);
+				named.set(DataComponents.CUSTOM_NAME, Component.literal("Keepsake"));
+				var enchanted = new ItemStack(Items.DIAMOND_CHESTPLATE);
+				enchanted.enchant(server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT)
+						.getOrThrow(net.minecraft.world.item.enchantment.Enchantments.UNBREAKING), 1);
+				for (ItemStack special : new ItemStack[] {named, enchanted}) {
+					a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, special.copy());
+					long before = bal(a);
+					as(a, "sell hand");
+					check("/sell hand refuses modified item: " + special.getHoverName().getString() + " enchanted=" + special.isEnchanted(),
+							bal(a) == before && ItemStack.matches(a.getMainHandItem(), special));
+				}
+				a.getInventory().clearContent();
 				check("/sell refusal returns every component intact",
 						ItemStack.isSameItemSameComponents(keepsake2, returned4));
 				a.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
