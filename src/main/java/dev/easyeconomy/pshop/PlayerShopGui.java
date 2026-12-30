@@ -139,6 +139,7 @@ public final class PlayerShopGui extends MenuGui {
 				case OK -> "Listing cancelled, item returned.";
 				case NO_ROOM -> "Make room in your inventory first. Your listing is still active.";
 				case NOT_FOUND -> "That listing is gone.";
+				case SOURCE_UNAVAILABLE -> "World save not ready. Your listing is still active.";
 				case FAILED -> "Could not cancel the listing. Try again or tell an admin.";
 			}));
 			new PlayerShopGui(player, service, economy, true, page).open();
@@ -158,6 +159,7 @@ public final class PlayerShopGui extends MenuGui {
 			case INSUFFICIENT_FUNDS -> player.sendSystemMessage(Component.literal("Not enough " + dev.easyeconomy.config.ConfigManager.get().currencyPlural + "."));
 			case SELLER_OVER_MAX -> player.sendSystemMessage(Component.literal("Seller can't hold that much right now."));
 			case NO_ROOM -> player.sendSystemMessage(Component.literal("Your inventory is full."));
+			case SOURCE_UNAVAILABLE -> { /* service supplied the save reason */ }
 			case FAILED -> player.sendSystemMessage(Component.literal("Sale failed safely - nothing was charged."));
 		}
 	}
