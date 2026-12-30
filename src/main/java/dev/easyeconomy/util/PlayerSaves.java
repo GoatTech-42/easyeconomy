@@ -2,17 +2,19 @@ package dev.easyeconomy.util;
 
 import dev.easyeconomy.EasyEconomyMod;
 import dev.easyeconomy.selftest.SelfTest;
-import java.lang.reflect.Field;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Deque;
-import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.players.NameAndId;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.util.ProblemReporter;
-import net.minecraft.world.level.storage.PlayerDataStorage;
 import net.minecraft.world.level.storage.TagValueOutput;
 
 // Verifiable player-data saves. Vanilla's PlayerDataStorage.save catches
@@ -28,9 +30,6 @@ public final class PlayerSaves {
 	// suite can rehearse crash windows against the real services.
 	public enum TestFault { WRITE_BUT_UNVERIFIED, SKIP_AND_UNVERIFIED }
 
-	private static Field storageField; // MinecraftServer.playerDataStorage (no public getter)
-	private static boolean storageFieldTried;
-	private static boolean degradedLogged;
 	private static final Deque<TestFault> testScript = new ArrayDeque<>();
 
 	private PlayerSaves() {
@@ -48,8 +47,17 @@ public final class PlayerSaves {
 		testScript.clear();
 	}
 
-	// Save every online player, then verify this player's file by read-back.
 	public static boolean saveAllVerified(MinecraftServer server, ServerPlayer player) {
+		return saveAndVerify(server, player, false);
+	}
+
+	/** After the world flush and the live removal, verify the current player files. */
+	public static boolean saveSourceVerified(MinecraftServer server, ServerPlayer player) {
+		if (!SourceCheckpoint.sourceHealthVerified()) return false;
+		return saveAndVerify(server, player, true) && SourceCheckpoint.sourceHealthVerified();
+	}
+
+	private static boolean saveAndVerify(MinecraftServer server, ServerPlayer player, boolean source) {
 		// the latch only fires while the selftest is enabled; a queued fault
 		// must never leak into a normal server if the property went away
 		TestFault fault = null;
@@ -72,60 +80,36 @@ public final class PlayerSaves {
 			EasyEconomyMod.LOGGER.error("player save read-back failed by selftest fault injection");
 			return false;
 		}
-		return verifyOnDisk(server, player);
+		if (!verifyOnDisk(server, player, source)) return false;
+		if (source) {
+			for (var other : server.getPlayerList().getPlayers()) {
+				if (other != player && !verifyOnDisk(server, other, true)) return false;
+			}
+		}
+		return true;
 	}
 
-	private static boolean verifyOnDisk(MinecraftServer server, ServerPlayer player) {
-		PlayerDataStorage storage = storage(server);
-		if (storage == null) {
-			// the read-back path itself is unavailable (api drift); degrade
-			// to a plain forced save rather than bricking the economy, and
-			// say so loudly once
-			if (!degradedLogged) {
-				degradedLogged = true;
-				EasyEconomyMod.LOGGER.error("player save verification unavailable; forced saves degrade to best-effort");
-			}
-			return true;
-		}
+	private static boolean verifyOnDisk(MinecraftServer server, ServerPlayer player, boolean force) {
 		try {
 			TagValueOutput out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, player.registryAccess());
 			player.getInventory().save(out.list("Inventory", net.minecraft.world.ItemStackWithSlot.CODEC));
 			ListTag live = out.buildResult().getListOrEmpty("Inventory");
-			var loaded = storage.load(new NameAndId(player.getUUID(), player.getGameProfile().name()));
-			if (loaded.isEmpty()) {
-				EasyEconomyMod.LOGGER.error("player save verification failed: no saved file for {}", player.getUUID());
-				return false;
-			}
-			ListTag disk = loaded.get().getListOrEmpty("Inventory");
+			// Only the primary file counts. Vanilla's load() can silently use the older backup.
+			Path file = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(player.getStringUUID() + ".dat");
+			ListTag disk = NbtIo.readCompressed(file, NbtAccounter.create(32L * 1024 * 1024)).getListOrEmpty("Inventory");
 			if (!live.equals(disk)) {
 				EasyEconomyMod.LOGGER.error("player save verification failed: saved inventory does not match live for {}", player.getUUID());
 				return false;
 			}
+			if (force) {
+				try (var channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
+					channel.force(true);
+				}
+			}
 			return true;
 		} catch (Exception e) {
-			EasyEconomyMod.LOGGER.error("player save verification threw", e);
+			EasyEconomyMod.LOGGER.error("player save verification failed for {}", player.getUUID(), e);
 			return false;
-		}
-	}
-
-	private static PlayerDataStorage storage(MinecraftServer server) {
-		if (!storageFieldTried) {
-			storageFieldTried = true;
-			try {
-				storageField = MinecraftServer.class.getDeclaredField("playerDataStorage");
-				storageField.setAccessible(true);
-			} catch (Exception e) {
-				EasyEconomyMod.LOGGER.error("cannot reach MinecraftServer.playerDataStorage", e);
-				storageField = null;
-			}
-		}
-		if (storageField == null) {
-			return null;
-		}
-		try {
-			return (PlayerDataStorage) storageField.get(server);
-		} catch (Exception e) {
-			return null;
 		}
 	}
 }

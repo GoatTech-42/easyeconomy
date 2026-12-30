@@ -76,6 +76,9 @@ public interface TxStore {
 	// Returns true only when the on-disk inventory matches the live one.
 	boolean savePlayer(UUID player);
 
+	// Fail before posting a listing if the source player save is unverified.
+	boolean saveSourcePlayer(UUID player);
+
 	void warn(String msg);
 
 	void error(String msg);
