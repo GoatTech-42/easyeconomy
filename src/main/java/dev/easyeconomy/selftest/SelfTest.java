@@ -1926,10 +1926,17 @@ public final class SelfTest {
 			check("full-inventory pshop buy refused", result == PlayerShopService.BuyResult.NO_ROOM);
 			check("full-inventory pshop buy left balance alone", bal(a) == before);
 			check("refused listing still for sale", EasyEconomyMod.playerShop().all().size() == 1);
+			var contents = b.getInventory().getNonEquipmentItems().stream().map(ItemStack::copy).toList();
+			for (int i = 0; i < contents.size(); i++) b.getInventory().setItem(i, new ItemStack(Items.DIRT, 64));
 			PlayerShopGui.open(b, EasyEconomyMod.playerShop(), EasyEconomyMod.economy());
 			click(b, 49, ContainerInput.PICKUP); // my listings
-			click(b, 0, ContainerInput.PICKUP); // cancel it
+			click(b, 0, ContainerInput.PICKUP);
+			check("full-inventory cancel keeps listing in escrow", EasyEconomyMod.playerShop().all().size() == 1);
+			for (int i = 0; i < contents.size(); i++) b.getInventory().setItem(i, contents.get(i));
+			int diamonds = countItem(b, Items.DIAMOND);
+			click(b, 0, ContainerInput.PICKUP); // retry with room
 			check("r3 listing cancelled", EasyEconomyMod.playerShop().all().isEmpty());
+			check("cancel after making room returns the whole stack", countItem(b, Items.DIAMOND) == diamonds + 1);
 			a.getInventory().clearContent();
 		});
 		stages.put(257, () -> {

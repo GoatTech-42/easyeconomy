@@ -13,9 +13,9 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(FallingBlockEntity.class)
 abstract class ChallengeFallingBlockMixin {
-	@WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"))
-	private boolean ee$markLanded(Level level, BlockPos pos, BlockState state, Operation<Boolean> original) {
-		boolean landed = original.call(level, pos, state);
+	@WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z"))
+	private boolean ee$markLanded(Level level, BlockPos pos, BlockState state, int flags, Operation<Boolean> original) {
+		boolean landed = original.call(level, pos, state, flags);
 		if (landed && level instanceof ServerLevel server) ChallengeSources.markPlacement(server, pos);
 		return landed;
 	}
