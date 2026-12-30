@@ -981,9 +981,14 @@ public final class WorldMenu {
 						own ? "The stack will be returned to you." : "From " + listing.sellerName + " for " + coins(listing.price),
 						() -> {
 							if (own) {
-								boolean cancelled = service.cancel(player, listing.id);
-								result(cancelled, MenuSound.CLICK);
-								status(cancelled ? "Listing cancelled. Item returned." : "Could not cancel this listing. Check inventory space.");
+								var receipt = service.cancelListing(player, listing.id);
+								result(receipt == dev.easyeconomy.pshop.PlayerShopService.CancelResult.OK, MenuSound.CLICK);
+								status(switch (receipt) {
+									case OK -> "Listing cancelled. Item returned.";
+									case NO_ROOM -> "Make room in your inventory first. Your listing is still active.";
+									case NOT_FOUND -> "This listing is gone.";
+									case FAILED -> "The listing could not be cancelled.";
+								});
 							} else {
 							var receipt = service.buy(player, listing.id);
 							result(receipt == dev.easyeconomy.pshop.PlayerShopService.BuyResult.OK, MenuSound.TRADE);
