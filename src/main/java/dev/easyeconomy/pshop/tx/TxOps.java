@@ -148,6 +148,9 @@ public final class TxOps {
 		if (!gate(s)) {
 			return Outcome.ABORTED_WRITE_FAILED;
 		}
+		if (!s.canFit(seller, listingJson)) {
+			return Outcome.NO_ROOM;
+		}
 		Entry tx = new Entry(OP_CANCEL, id, seller, null, price, -1, -1, new LinkedHashSet<>(), listingJson);
 		try {
 			s.journalWrite(encode(tx));

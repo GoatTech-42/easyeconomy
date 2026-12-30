@@ -135,9 +135,12 @@ public final class PlayerShopGui extends MenuGui {
 		}
 		Listing listing = shown.get(index);
 		if (mineOnly) {
-			if (service.cancel(player, listing.id)) {
-				player.sendSystemMessage(Component.literal("Listing cancelled, item returned."));
-			}
+			player.sendSystemMessage(Component.literal(switch (service.cancelListing(player, listing.id)) {
+				case OK -> "Listing cancelled, item returned.";
+				case NO_ROOM -> "Make room in your inventory first. Your listing is still active.";
+				case NOT_FOUND -> "That listing is gone.";
+				case FAILED -> "Could not cancel the listing. Try again or tell an admin.";
+			}));
 			new PlayerShopGui(player, service, economy, true, page).open();
 			return;
 		}
