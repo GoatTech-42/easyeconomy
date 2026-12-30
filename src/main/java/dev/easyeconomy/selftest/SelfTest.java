@@ -183,6 +183,20 @@ public final class SelfTest {
 			glass.sellLimit.count = 1;
 			glass.sellLimit.seconds = 3600;
 			long beforeSaleA = bal(a), beforeSaleB = bal(b);
+			as(a, "withdraw " + (beforeSaleA + 1));
+			check("unaffordable withdrawal does not debit or deliver coins", bal(a) == beforeSaleA && coinValue(a) == 0);
+			long cap = EasyEconomyMod.economy().core().maxBalance();
+			console("eco set itest_a " + cap);
+			check("deposit cap fixture is active", bal(a) == cap);
+			a.setItemInHand(hand, CurrencyItems.coin(1, 1));
+			as(a, "deposit");
+			check("over-cap hand deposit leaves coins in the hand", bal(a) == cap && CurrencyItems.denominationOf(a.getMainHandItem()) == 1);
+			a.getInventory().setItem(7, CurrencyItems.coin(1, 3));
+			as(a, "deposit all");
+			check("over-cap deposit all leaves both stacks untouched", bal(a) == cap && coinValue(a) == 4
+				&& a.getInventory().getItem(7).getCount() == 3 && a.getMainHandItem().getCount() == 1);
+			a.getInventory().setItem(7, ItemStack.EMPTY);
+			console("eco set itest_a " + beforeSaleA);
 			a.setItemInHand(hand, new ItemStack(Items.STONE));
 			as(a, "sell");
 			check("unpriced held sale leaves the item and balance untouched", a.getMainHandItem().is(Items.STONE) && bal(a) == beforeSaleA);
@@ -194,7 +208,7 @@ public final class SelfTest {
 			check("over-limit inventory sale does not consume its stack", !refused.success() && a.getInventory().getItem(8).getCount() == 2);
 			b.setItemInHand(hand, new ItemStack(Items.GLASS));
 			as(b, "sell");
-			check("valid sale can immediately follow declined prices and limits", b.getMainHandItem().isEmpty() && bal(b) == beforeSaleB + 1);
+			check("valid sale can immediately follow declined withdrawals, deposits and sales", b.getMainHandItem().isEmpty() && bal(b) == beforeSaleB + 1);
 			a.getInventory().setItem(8, new ItemStack(Items.GLASS));
 			var blocked = shop.sellSelected(a, java.util.Map.of(8, new ItemStack(Items.GLASS)), 1);
 			check("second player's valid sale is held by shared cooldown", !blocked.success()
