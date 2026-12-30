@@ -48,12 +48,23 @@ public final class PlayerSaves {
 	}
 
 	public static boolean saveAllVerified(MinecraftServer server, ServerPlayer player) {
-		// Reuse only the surrounding synchronous trade's flush. A direct
-		// caller must obtain its own, or no player file may be written.
+		// Once a trade changed inventories, save those changes only within
+		// its own successful preflight. A standalone call performs the same
+		// preflight, whose player write already covered the current inventory.
+		if (server == null || !server.isSameThread() || !server.getPlayerList().getPlayers().contains(player)) return false;
 		if (SourceCheckpoint.hasCurrentWorldFlush(server)) return saveAndVerify(server, player);
 		try (var checkpoint = SourceCheckpoint.begin(server)) {
-			return checkpoint.error() == null && saveAndVerify(server, player);
+			return checkpoint.error() == null;
 		}
+	}
+
+	/** Player half of the vanilla-order preflight; callable only while building one. */
+	static boolean saveForWorldCheckpoint(MinecraftServer server) {
+		if (!SourceCheckpoint.isBuildingWorldFlush(server) || !writePlayers(server)) return false;
+		for (var player : server.getPlayerList().getPlayers()) {
+			if (!verifyOnDisk(server, player)) return false;
+		}
+		return SourceCheckpoint.writesAllowed(server);
 	}
 
 	private static boolean saveAndVerify(MinecraftServer server, ServerPlayer player) {
@@ -70,12 +81,7 @@ public final class PlayerSaves {
 			EasyEconomyMod.LOGGER.error("player save skipped by selftest fault injection");
 			return false;
 		}
-		try {
-			server.getPlayerList().saveAll();
-		} catch (Exception e) {
-			EasyEconomyMod.LOGGER.error("forced player save threw", e);
-			return false;
-		}
+		if (!writePlayers(server)) return false;
 		if (fault == TestFault.WRITE_BUT_UNVERIFIED) {
 			EasyEconomyMod.LOGGER.error("player save read-back failed by selftest fault injection");
 			return false;
@@ -85,6 +91,17 @@ public final class PlayerSaves {
 			if (other != player && !verifyOnDisk(server, other)) return false;
 		}
 		return SourceCheckpoint.writesAllowed(server);
+	}
+
+	private static boolean writePlayers(MinecraftServer server) {
+		try {
+			server.getPlayerList().saveAll();
+			return SourceCheckpoint.writesAllowed(server);
+		} catch (RuntimeException e) {
+			SourceCheckpoint.sourceWriteFailed();
+			EasyEconomyMod.LOGGER.error("forced player save threw", e);
+			return false;
+		}
 	}
 
 	private static boolean verifyOnDisk(MinecraftServer server, ServerPlayer player) {
